@@ -10,7 +10,7 @@ from orionis_installer.installer import project_python
 from orionis_installer.messages import MESSAGES
 from orionis_installer.models import STACKS, Stack
 from orionis_installer.prerequisites import Prerequisites, check_prerequisites
-from orionis_installer.processes import Runner, resolve_executable
+from orionis_installer.processes import Runner, isolated_environment, resolve_executable
 
 
 APPLICATION_PROBE = """import asyncio, json, sys
@@ -52,15 +52,13 @@ def main() -> None:
     AssertionError
         If distribution contents or application behavior violate the contract.
     """
-    wheel = (
-        Path(__file__).resolve().parents[1]
-        / "dist"
-        / (f"orionis_installer-{__version__}-py3-none-any.whl")
-    )
+    checkout = Path(__file__).resolve().parents[1]
+    wheel = checkout / "dist" / f"orionis_installer-{__version__}-py3-none-any.whl"
     assert wheel.is_file(), "Build the distribution first with uv build."
-    runner = Runner()
-    prerequisites = check_prerequisites(runner, cwd=Path.cwd())
-    uvx = resolve_executable("uvx", Path.cwd())
+    # uv run prepends the checkout's .venv to PATH when launching this verifier.
+    runner = Runner(environ=isolated_environment(cwd=checkout, excluded_roots=(checkout,)))
+    prerequisites = check_prerequisites(runner, cwd=checkout)
+    uvx = resolve_executable("uvx", checkout, excluded_roots=(checkout,))
     assert uvx is not None, "A real uvx launcher is required for this verification."
     with tempfile.TemporaryDirectory(prefix="orionis-wheel-verification-") as temporary:
         root = Path(temporary)
