@@ -1,4 +1,6 @@
-"""Verify noninteractive startup and driver-default validation."""
+"""
+Verify noninteractive startup and driver-default validation.
+"""
 
 import json
 import os
@@ -16,7 +18,9 @@ from orionis_installer.models import STACKS, Database, InstallationPlan, Storage
 
 
 def test_ui_does_not_import_prompt_toolkit() -> None:
-    """Keep prompt-toolkit unloaded when constructing noninteractive output."""
+    """
+    Keep prompt-toolkit unloaded when constructing noninteractive output.
+    """
     source = (
         "import sys; from io import StringIO; from orionis_installer.ui import UI; "
         'ui = UI(file=StringIO()); assert "prompt_toolkit" not in sys.modules; '
@@ -33,7 +37,8 @@ def test_ui_does_not_import_prompt_toolkit() -> None:
 
 @pytest.mark.parametrize("arguments", [["--version"], ["new", "--help"]])
 def test_cli_dispatch(arguments: list[str]) -> None:
-    """Preserve CLI dispatch and help after internal method renaming.
+    """
+    Preserve CLI dispatch and help after internal method renaming.
 
     Parameters
     ----------
@@ -45,7 +50,9 @@ def test_cli_dispatch(arguments: list[str]) -> None:
 
 
 def test_version_matches_project_metadata() -> None:
-    """Keep the package and CLI versions aligned with the release manifest."""
+    """
+    Keep the package and CLI versions aligned with the release manifest.
+    """
     manifest_path = Path(__file__).resolve().parents[1] / "pyproject.toml"
     with manifest_path.open("rb") as manifest:
         version = tomllib.load(manifest)["project"]["version"]
@@ -58,7 +65,8 @@ def test_version_matches_project_metadata() -> None:
 
 @pytest.mark.parametrize("shell_name", ["pwsh", "powershell"])
 def test_release_downloads_every_catalog_source(tmp_path: Path, shell_name: str) -> None:
-    """Execute release checkout statements without allowing Git or publishing.
+    """
+    Execute release checkout statements without allowing Git or publishing.
 
     Parameters
     ----------
@@ -147,7 +155,8 @@ ConvertTo-Json -InputObject $clones.ToArray() -Depth 3 -Compress
 
 @pytest.mark.parametrize("field", ["default_storage", "default_database"])
 def test_driver_defaults_reject_strings(tmp_path: Path, field: str) -> None:
-    """Reject values that cannot provide the concrete driver's enum contract.
+    """
+    Reject values that cannot provide the concrete driver's enum contract.
 
     Parameters
     ----------

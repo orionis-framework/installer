@@ -39,7 +39,7 @@ MESSAGES: dict[str, str] = {
         "Configure DB_HOST, {database_key}, DB_USERNAME, and DB_PASSWORD before "
         "migrating; 'configure-me' marks pending configuration."
     ),
-    "oracle_connection_keys": "DB_SERVICE_NAME (or DB_SID/DB_DSN/DB_TNS)",
+    "oracle_connection_keys": "DB_SERVICE_NAME",
     "sqlserver_system_driver_required": (
         "SQL Server requires the system ODBC driver specified by DB_ODBC_DRIVER."
     ),

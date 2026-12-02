@@ -16,7 +16,9 @@ _VERSION_PROBE = (
 
 @dataclass(frozen=True, slots=True)
 class Prerequisites:
-    """Store verified executables and the selected application Python version."""
+    """
+    Store verified executables and the selected application Python version.
+    """
 
     uv: Path
     git: Path

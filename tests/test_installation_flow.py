@@ -1,4 +1,6 @@
-"""Verify stack preparation and editor-independent post-install behavior."""
+"""
+Verify stack preparation and editor-independent post-install behavior.
+"""
 
 import sys
 from pathlib import Path
@@ -6,7 +8,7 @@ from unittest.mock import Mock, patch
 import pytest
 from typer.testing import CliRunner
 from orionis_installer.cli import app
-from orionis_installer.configuration import PORTS, configure_environment, read_env
+from orionis_installer.configuration import PORTS, configure_environment, read_env, set_env_value
 from orionis_installer.exceptions import CompatibilityError, ProcessError
 from orionis_installer.installer import ensure_app_key
 from orionis_installer.models import (
@@ -24,7 +26,8 @@ from orionis_installer.processes import Runner
 
 @pytest.mark.parametrize("flag", ["--open", "--no-open"])
 def test_removed_editor_flags_are_rejected(flag: str) -> None:
-    """Reject retired editor options before creating a project.
+    """
+    Reject retired editor options before creating a project.
 
     Parameters
     ----------
@@ -38,7 +41,8 @@ def test_removed_editor_flags_are_rejected(flag: str) -> None:
 
 @pytest.mark.parametrize("stack", list(Stack))
 def test_stack_migrations_do_not_execute_seeders(tmp_path: Path, stack: Stack) -> None:
-    """Prepare each stack's required tables without running application seeders.
+    """
+    Prepare each stack's required tables without running application seeders.
 
     Parameters
     ----------
@@ -101,7 +105,8 @@ def test_selected_database_services_receive_their_migrations(
     key: str,
     command: str,
 ) -> None:
-    """Include the migration for a service configured with a database backend.
+    """
+    Include the migration for a service configured with a database backend.
 
     Parameters
     ----------
@@ -118,7 +123,8 @@ def test_selected_database_services_receive_their_migrations(
 
 
 def test_realtime_application_migrations_are_included_when_added(tmp_path: Path) -> None:
-    """Honor application migrations added to a realtime project.
+    """
+    Honor application migrations added to a realtime project.
 
     Parameters
     ----------
@@ -134,7 +140,8 @@ def test_realtime_application_migrations_are_included_when_added(tmp_path: Path)
 
 
 def test_internal_migration_failure_preserves_created_project(tmp_path: Path) -> None:
-    """Report a framework migration failure after applying application migrations.
+    """
+    Report a framework migration failure after applying application migrations.
 
     Parameters
     ----------
@@ -177,7 +184,8 @@ def test_internal_migration_failure_preserves_created_project(tmp_path: Path) ->
 
 @pytest.mark.parametrize("database", list(PORTS))
 def test_interactive_connection_writes_direct_values(tmp_path: Path, database: Database) -> None:
-    """Write prompted connection fields directly before running migrations.
+    """
+    Write prompted connection fields directly before running migrations.
 
     Parameters
     ----------
@@ -186,11 +194,10 @@ def test_interactive_connection_writes_direct_values(tmp_path: Path, database: D
     database : Database
         External connection requiring credentials, including Oracle service names.
     """
-    (tmp_path / ".env.example").write_text(
-        'APP_NAME=Template\nAPP_KEY="base64:dGVzdC1rZXk="\n', encoding="utf-8"
-    )
+    (tmp_path / ".env.example").write_text("APP_NAME=Template\nAPP_KEY=\n", encoding="utf-8")
     plan = InstallationPlan(name="example", path=tmp_path, database=database)
     configure_environment(tmp_path, plan)
+    set_env_value(tmp_path / ".env", "APP_KEY", "base64:dGVzdC1rZXk=")
     result = InstallationResult(plan, creation=State.COMPLETED)
     prerequisites = Prerequisites(tmp_path / "uv", tmp_path / "git", Path(sys.executable), "3.14.3")
     runner, ui = Mock(spec=Runner), Mock()
@@ -220,6 +227,8 @@ def test_interactive_connection_writes_direct_values(tmp_path: Path, database: D
     assert values["DB_HOST"] == "db.internal"
     assert values["DB_PORT"] == str(PORTS[database])
     assert values[database_key] == "application-data"
+    if database == Database.ORACLE:
+        assert "DB_DATABASE" not in values
     assert values["DB_USERNAME"] == "operator"
     assert values["DB_PASSWORD"] == secret
     assert values["APP_KEY"] == "base64:dGVzdC1rZXk="
@@ -234,7 +243,8 @@ def test_interactive_connection_writes_direct_values(tmp_path: Path, database: D
 
 @pytest.mark.parametrize("before", ["", "none", "null", "nil", "NaN"])
 def test_generated_application_key_uses_double_quotes(tmp_path: Path, before: str) -> None:
-    """Apply the shared quoting policy after the framework generates a missing key.
+    """
+    Apply the shared quoting policy after the framework generates a missing key.
 
     Parameters
     ----------
@@ -251,7 +261,9 @@ def test_generated_application_key_uses_double_quotes(tmp_path: Path, before: st
     python = Path(sys.executable)
 
     def generate(argv: list[Path | str], *, cwd: Path, timeout: int) -> None:
-        """Simulate the framework's default single-quoted dotenv writer."""
+        """
+        Simulate the framework's default single-quoted dotenv writer.
+        """
         assert argv == [python, "-B", "reactor", "key:generate"]
         assert cwd == tmp_path
         assert timeout == 90
@@ -275,7 +287,8 @@ def test_generated_application_key_uses_double_quotes(tmp_path: Path, before: st
 
 @pytest.mark.parametrize("stored", ["'existing-key'", '"base64:dGVzdC1rZXk="', '"str:null"'])
 def test_existing_application_key_is_not_rewritten(tmp_path: Path, stored: str) -> None:
-    """Preserve existing key values and their representation during bootstrap.
+    """
+    Preserve existing key values and their representation during bootstrap.
 
     Parameters
     ----------
@@ -299,7 +312,8 @@ def test_existing_application_key_is_not_rewritten(tmp_path: Path, stored: str) 
 
 
 def test_application_key_generation_failure_is_not_hidden(tmp_path: Path) -> None:
-    """Reject a successful command that does not actually generate an application key.
+    """
+    Reject a successful command that does not actually generate an application key.
 
     Parameters
     ----------

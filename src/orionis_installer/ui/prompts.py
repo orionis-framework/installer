@@ -70,7 +70,9 @@ def selector_text(
 
 
 class InputValidator(Validator):
-    """Adapt pure application validation to prompt-toolkit input errors."""
+    """
+    Adapt pure application validation to prompt-toolkit input errors.
+    """
 
     def __init__(self, callback: Callable[[str], object]) -> None:
         """
@@ -106,7 +108,9 @@ class InputValidator(Validator):
 
 
 class Prompts:
-    """Provide validated text fields and keyboard-operated choices."""
+    """
+    Provide validated text fields and keyboard-operated choices.
+    """
 
     def __init__(self, *, no_color: bool = False) -> None:
         """
@@ -238,7 +242,8 @@ class Prompts:
         @bindings.add("home")
         @bindings.add("end")
         def edge(event: KeyPressEvent) -> None:
-            """Move focus to the first or last available choice.
+            """
+            Move focus to the first or last available choice.
 
             Parameters
             ----------
@@ -261,7 +266,8 @@ class Prompts:
             @bindings.add("8")
             @bindings.add("9")
             def choose_number(event: KeyPressEvent) -> None:
-                """Highlight an available numbered choice without accepting it.
+                """
+                Highlight an available numbered choice without accepting it.
 
                 Parameters
                 ----------
@@ -279,7 +285,8 @@ class Prompts:
         @bindings.add("s-tab")
         @bindings.add("k")
         def previous(event: KeyPressEvent) -> None:
-            """Move selection to the preceding choice with cyclic navigation.
+            """
+            Move selection to the preceding choice with cyclic navigation.
 
             Parameters
             ----------
@@ -295,7 +302,8 @@ class Prompts:
         @bindings.add("j")
         @bindings.add("tab")
         def following(event: KeyPressEvent) -> None:
-            """Move selection to the following choice with cyclic navigation.
+            """
+            Move selection to the following choice with cyclic navigation.
 
             Parameters
             ----------
@@ -308,7 +316,8 @@ class Prompts:
 
         @bindings.add("enter")
         def accept(event: KeyPressEvent) -> None:
-            """Finish the selector with the currently selected machine value.
+            """
+            Finish the selector with the currently selected machine value.
 
             Parameters
             ----------
@@ -322,7 +331,8 @@ class Prompts:
             @bindings.add("y")
             @bindings.add("n")
             def choose_decision(event: KeyPressEvent) -> None:
-                """Select a confirmation shortcut and wait for explicit acceptance.
+                """
+                Select a confirmation shortcut and wait for explicit acceptance.
 
                 Parameters
                 ----------
@@ -335,7 +345,8 @@ class Prompts:
 
         @bindings.add("c-c")
         def cancel(event: KeyPressEvent) -> None:
-            """Finish the selector with a user cancellation exception.
+            """
+            Finish the selector with a user cancellation exception.
 
             Parameters
             ----------
@@ -346,7 +357,8 @@ class Prompts:
 
         @bindings.add("c-d")
         def eof(event: KeyPressEvent) -> None:
-            """Finish the selector with an end-of-input exception.
+            """
+            Finish the selector with an end-of-input exception.
 
             Parameters
             ----------
@@ -356,7 +368,8 @@ class Prompts:
             event.app.exit(exception=EOFError())
 
         def render() -> FormattedText:
-            """Render current selection markers and the visible default caption.
+            """
+            Render current selection markers and the visible default caption.
 
             Returns
             -------
@@ -366,7 +379,8 @@ class Prompts:
             return selector_text(choices, selected, default, inline=inline)
 
         def detail() -> FormattedText:
-            """Display guidance for the currently active option.
+            """
+            Display guidance for the currently active option.
 
             Returns
             -------
@@ -378,7 +392,8 @@ class Prompts:
             return FormattedText([("class:description", "  " + explanation + "\n")])
 
         def cursor() -> Point:
-            """Keep keyboard focus on the active choice when the menu scrolls.
+            """
+            Keep keyboard focus on the active choice when the menu scrolls.
 
             Returns
             -------

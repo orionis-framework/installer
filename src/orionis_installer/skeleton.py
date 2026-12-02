@@ -3,7 +3,7 @@ import shutil
 import stat
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from orionis_installer.exceptions import (
@@ -20,7 +20,8 @@ WINDOWS_LOCK_ATTEMPTS = 5
 
 
 def wait_for_windows_lock(error: PermissionError, attempt: int) -> None:
-    """Wait before retrying a native Windows lock or re-raise a persistent error.
+    """
+    Wait before retrying a native Windows lock or re-raise a persistent error.
 
     Parameters
     ----------
@@ -132,8 +133,41 @@ def remove_owned_tree(root: Path, *, identity: tuple[int, int] | None = None) ->
     shutil.rmtree(root, onexc=_remove_readonly)
 
 
+def _cancelled_cleanup_message(
+    cancellation: Cancelled | KeyboardInterrupt,
+    cleanup_error: ValidationError | OSError,
+    staging: Path | None,
+) -> str:
+    """
+    Describe a cancellation interrupted by a staging cleanup failure.
+
+    Parameters
+    ----------
+    cancellation : Cancelled or KeyboardInterrupt
+        Interruption that triggered cleanup.
+    cleanup_error : ValidationError or OSError
+        Failure encountered while removing staging or releasing its reservation.
+    staging : Path or None
+        Staging path if the installer created it before the interruption.
+
+    Returns
+    -------
+    str
+        Diagnostic containing the cancellation reason and a safe cleanup message.
+    """
+    reason = MESSAGES["installation_cancelled"]
+    if isinstance(cancellation, Cancelled):
+        reason = str(cancellation)
+    diagnostic = MESSAGES["installation_files_failed"]
+    if isinstance(cleanup_error, ValidationError):
+        diagnostic = str(cleanup_error)
+    return MESSAGES["cancelled_cleanup_refused"].format(
+        cancellation=reason, diagnostic=diagnostic, staging=staging
+    )
+
+
 @contextmanager
-def staging_destination(destination: Path) -> Iterator[Path]:
+def staging_destination(destination: Path) -> Generator[Path]:
     """
     Reserve a destination and yield its exclusively owned sibling staging.
 
@@ -195,22 +229,47 @@ def staging_destination(destination: Path) -> Iterator[Path]:
                     lock.unlink()
         except (ValidationError, OSError) as cleanup_error:
             if isinstance(active_error, (Cancelled, KeyboardInterrupt)):
-                cancellation = (
-                    str(active_error)
-                    if isinstance(active_error, Cancelled)
-                    else MESSAGES["installation_cancelled"]
-                )
-                diagnostic = (
-                    str(cleanup_error)
-                    if isinstance(cleanup_error, ValidationError)
-                    else MESSAGES["installation_files_failed"]
-                )
-                raise Cancelled(
-                    MESSAGES["cancelled_cleanup_refused"].format(
-                        cancellation=cancellation, diagnostic=diagnostic, staging=staging
-                    )
-                ) from None
+                message = _cancelled_cleanup_message(active_error, cleanup_error, staging)
+                raise Cancelled(message) from None
             raise
+
+
+def _publish_entry(child: Path, destination: Path, identity: tuple[int, int]) -> None:
+    """
+    Move one staging entry and recheck controlled paths before every attempt.
+
+    Parameters
+    ----------
+    child : Path
+        Entry inside the owned staging directory.
+    destination : Path
+        Exclusively created directory receiving the entry.
+    identity : tuple[int, int]
+        Expected device and inode of the destination.
+
+    Raises
+    ------
+    ValidationError
+        If the destination was replaced or an ancestor redirects the move.
+    CompatibilityError
+        If the staging entry is a filesystem redirect.
+    OSError
+        If the move fails or the Windows lock retry budget is exhausted.
+    """
+    for attempt in range(WINDOWS_LOCK_ATTEMPTS):
+        info = destination.lstat()
+        if is_redirect(destination) or (info.st_dev, info.st_ino) != identity:
+            raise ValidationError(MESSAGES["publication_destination_replaced"])
+        if any(is_redirect(ancestor) for ancestor in destination.parents):
+            raise ValidationError(MESSAGES["publication_ancestor_redirect"])
+        if is_redirect(child):
+            raise CompatibilityError(MESSAGES["publication_staging_redirect"])
+        try:
+            child.rename(destination / child.name)
+        except PermissionError as exc:
+            wait_for_windows_lock(exc, attempt)
+        else:
+            return
 
 
 def publish(
@@ -249,21 +308,7 @@ def publish(
         on_created()
     # Publication may be partial on I/O failure. Preserve the exclusively created directory.
     for child in staging.iterdir():
-        for attempt in range(WINDOWS_LOCK_ATTEMPTS):
-            info = destination.lstat()
-            if is_redirect(destination) or (info.st_dev, info.st_ino) != identity:
-                raise ValidationError(MESSAGES["publication_destination_replaced"])
-            for ancestor in (destination.parent, *destination.parent.parents):
-                if is_redirect(ancestor):
-                    raise ValidationError(MESSAGES["publication_ancestor_redirect"])
-            if is_redirect(child):
-                raise CompatibilityError(MESSAGES["publication_staging_redirect"])
-            try:
-                child.rename(destination / child.name)
-            except PermissionError as exc:
-                wait_for_windows_lock(exc, attempt)
-            else:
-                break
+        _publish_entry(child, destination, identity)
 
 
 def clone_skeleton(

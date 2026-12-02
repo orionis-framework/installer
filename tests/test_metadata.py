@@ -1,4 +1,6 @@
-"""Verify dependency checks without repeated requirement parsing."""
+"""
+Verify dependency checks without repeated requirement parsing.
+"""
 
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -15,7 +17,8 @@ def test_core_metadata_without_optional_drivers(
     tmp_path: Path,
     installed: dict[str, str],
 ) -> None:
-    """Verify Faker as a core dependency without requesting a factories extra.
+    """
+    Verify Faker as a core dependency without requesting a factories extra.
 
     Parameters
     ----------
@@ -55,7 +58,8 @@ def test_core_metadata_without_optional_drivers(
 
 @pytest.mark.parametrize("installed", [{"core": "1.2", "driver": "2"}, {"core": "0.1"}])
 def test_metadata_parses_requirements_once(tmp_path: Path, installed: dict[str, str]) -> None:
-    """Parse each dependency once while enforcing selected markers and versions.
+    """
+    Parse each dependency once while enforcing selected markers and versions.
 
     Parameters
     ----------
@@ -86,7 +90,8 @@ def test_metadata_parses_requirements_once(tmp_path: Path, installed: dict[str, 
 
 @pytest.mark.parametrize("output", ["[]", "null", "42", "", "not-json"])
 def test_probe_rejects_non_mapping(output: str, tmp_path: Path) -> None:
-    """Reject probe output that cannot satisfy the metadata mapping contract.
+    """
+    Reject probe output that cannot satisfy the metadata mapping contract.
 
     Parameters
     ----------
@@ -103,7 +108,8 @@ def test_probe_rejects_non_mapping(output: str, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("driver", ["aws", "s3", "azure"])
 def test_s3_uses_framework_driver_name(tmp_path: Path, driver: str) -> None:
-    """Match the S3 disk to its actual AWS driver rather than its menu identifier.
+    """
+    Match the S3 disk to its actual AWS driver rather than its menu identifier.
 
     Parameters
     ----------
@@ -129,7 +135,8 @@ def test_s3_uses_framework_driver_name(tmp_path: Path, driver: str) -> None:
 
 @pytest.mark.parametrize("complete", [True, False])
 def test_aggregate_preserves_driver_requirements(tmp_path: Path, complete: bool) -> None:
-    """Reject aggregates that omit a dependency required by a concrete driver.
+    """
+    Reject aggregates that omit a dependency required by a concrete driver.
 
     Parameters
     ----------

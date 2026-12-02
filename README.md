@@ -24,11 +24,23 @@ uvx --python 3.14 --from orionis-installer orionis new blog
 Choose a stack, enter the project details, select your drivers and confirm the
 installation. The defaults are **Blank**, local storage and SQLite.
 
-The installer creates `.env` from the selected skeleton's `.env.reference` and
-keeps the reference intact. Older skeletons can supply a minimal `.env.example`
-or `env.example`. The application generates its own `APP_KEY`. Its Python and
-dependencies live in the new project's `.venv`, with versions recorded in
-`uv.lock`. At the end, you can initialize Git and run database migrations.
+With SQLite and local storage, the generated `.env` has five core settings.
+For a project named `blog`, these are `APP_NAME`, a newly generated `APP_KEY`,
+`DB_CONNECTION="sqlite"`, `DB_DATABASE="database/database.sqlite"`, and
+`FILESYSTEM_DISK="local"`. The SQLite path comes from the selected skeleton.
+Blank, Master and Slim MCP also set `CORS_ALLOW_ORIGINS="list:[]"` to keep
+their MCP browser-origin allowlist empty until you configure it.
+The root `.env.reference` lists the optional settings you can add later.
+An older skeleton that supplies only `.env.example` or `env.example` keeps
+that file as its reference.
+
+Choosing an external database adds its host, port, username and database name.
+Oracle uses `DB_SERVICE_NAME` for its service. Enter your own credentials before
+connecting. Choosing cloud storage sets the active disk. Add its connection
+settings from the reference when you configure the service.
+
+Python and dependencies live in the project's `.venv`, with versions recorded
+in `uv.lock`. At the end, you can initialize Git and run database migrations.
 
 Choose a new destination outside an existing `[tool.uv.workspace]`. The
 installer creates an independent lockfile and environment for each application.

@@ -26,7 +26,9 @@ from orionis_installer.validation import is_redirect, validate_text
 
 
 class PostUI(Protocol):
-    """Define the interaction required by optional post-install operations."""
+    """
+    Define the interaction required by optional post-install operations.
+    """
 
     def confirm(self, label: str, default: bool) -> bool:
         """
@@ -215,18 +217,16 @@ def connection_ready(values: dict[str, str]) -> bool:
     """
     if values["DB_CONNECTION"] == Database.SQLITE.value:
         return valid_sqlite_path(values["DB_DATABASE"])
-    server_ready = (
+    target_key = "DB_SERVICE_NAME" if values["DB_CONNECTION"] == Database.ORACLE else "DB_DATABASE"
+    return (
         all(
             values.get(key)
-            for key in ("DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD")
+            for key in ("DB_HOST", "DB_PORT", target_key, "DB_USERNAME", "DB_PASSWORD")
         )
+        and (target_key != "DB_SERVICE_NAME" or values[target_key] != "configure-me")
         and values["DB_USERNAME"] != "configure-me"
         and valid_port(values["DB_PORT"])
     )
-    if values["DB_CONNECTION"] == Database.ORACLE.value:
-        service = values.get("DB_SERVICE_NAME", "")
-        return server_ready and service not in ("", "configure-me")
-    return server_ready
 
 
 def _connection_prompt(root: Path, ui: PostUI) -> bool:
@@ -415,7 +415,8 @@ def run_post_install(  # NOSONAR
     *,
     no_interaction: bool,
 ) -> None:
-    """Execute authorized follow-up operations and record their independent outcomes.
+    """
+    Execute authorized follow-up operations and record their independent outcomes.
 
     Parameters
     ----------

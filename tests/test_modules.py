@@ -1,4 +1,6 @@
-"""Exercise installer modules with isolated files, processes, and terminal input."""
+"""
+Exercise installer modules with isolated files, processes, and terminal input.
+"""
 
 import ast
 import errno
@@ -63,7 +65,8 @@ MODULES = sorted(SOURCE.rglob("*.py"))
 
 @pytest.mark.parametrize("path", MODULES, ids=lambda path: str(path.relative_to(SOURCE)))
 def test_module_contract(path: Path) -> None:
-    """Import every module and enforce documented method naming contracts.
+    """
+    Import every module and enforce documented method naming contracts.
 
     Parameters
     ----------
@@ -92,7 +95,8 @@ def test_module_contract(path: Path) -> None:
 
 
 def test_runner_success_failure_and_timeout(tmp_path: Path) -> None:
-    """Execute real owned processes and enforce their exit and timeout contracts.
+    """
+    Execute real owned processes and enforce their exit and timeout contracts.
 
     Parameters
     ----------
@@ -112,7 +116,8 @@ def test_runner_success_failure_and_timeout(tmp_path: Path) -> None:
 
 
 def test_environment_excludes_application_secrets(tmp_path: Path) -> None:
-    """Exclude application settings and untrusted paths from tool environments.
+    """
+    Exclude application settings and untrusted paths from tool environments.
 
     Parameters
     ----------
@@ -130,7 +135,8 @@ def test_environment_excludes_application_secrets(tmp_path: Path) -> None:
 
 
 def test_staging_reserves_and_cleans_owned_directory(tmp_path: Path) -> None:
-    """Clean owned staging while preserving unrelated destination files.
+    """
+    Clean owned staging while preserving unrelated destination files.
 
     Parameters
     ----------
@@ -149,7 +155,9 @@ def test_staging_reserves_and_cleans_owned_directory(tmp_path: Path) -> None:
 
 
 def test_workspace_destination_preserves_parent(tmp_path: Path) -> None:
-    """Reject a workspace member before writing to the parent's environment or lock."""
+    """
+    Reject a workspace member before writing to the parent's environment or lock.
+    """
     manifest = tmp_path / "pyproject.toml"
     manifest.write_text('[tool.uv.workspace]\nmembers = ["apps/*"]\n', encoding="utf-8")
     lock = tmp_path / "uv.lock"
@@ -172,7 +180,9 @@ def test_workspace_destination_preserves_parent(tmp_path: Path) -> None:
 def test_distribution_name_avoids_locked_dependencies(
     tmp_path: Path, name: str, expected: str
 ) -> None:
-    """Keep ordinary names and avoid all normalized transitive distribution names."""
+    """
+    Keep ordinary names and avoid all normalized transitive distribution names.
+    """
     manifest = tmp_path / "pyproject.toml"
     manifest.write_text('[project]\nname="temporary"\n', encoding="utf-8")
     lock = '[[package]]\nname = "temporary"\nsource = {virtual = "."}\n' + "".join(
@@ -186,7 +196,8 @@ def test_distribution_name_avoids_locked_dependencies(
 
 @pytest.fixture
 def publication_paths(tmp_path: Path) -> tuple[Path, Path, dict[Path, bytes]]:
-    """Prepare owned staging files and an unused sibling publication destination.
+    """
+    Prepare owned staging files and an unused sibling publication destination.
 
     Parameters
     ----------
@@ -225,7 +236,8 @@ def test_publication_retries_transient_windows_locks(
     winerror: int,
     failures: int,
 ) -> None:
-    """Retry locked files and directories through the final permitted attempt.
+    """
+    Retry locked files and directories through the final permitted attempt.
 
     Parameters
     ----------
@@ -247,7 +259,9 @@ def test_publication_retries_transient_windows_locks(
     created = Mock()
 
     def rename_with_lock(source: Path, target: Path) -> Path:
-        """Block only the selected entry without changing either path."""
+        """
+        Block only the selected entry without changing either path.
+        """
         nonlocal attempts
         if source == staging / name:
             attempts += 1
@@ -291,7 +305,8 @@ def test_publication_preserves_partial_destination_on_error(
     winerror: int | None,
     expected_attempts: int,
 ) -> None:
-    """Bound lock retries and retain published files when the same error persists.
+    """
+    Bound lock retries and retain published files when the same error persists.
 
     Parameters
     ----------
@@ -317,7 +332,9 @@ def test_publication_preserves_partial_destination_on_error(
     created = Mock()
 
     def deny_after_first_entry(source: Path, target: Path) -> Path:
-        """Publish one entry before denying every subsequent rename attempt."""
+        """
+        Publish one entry before denying every subsequent rename attempt.
+        """
         nonlocal attempts
         if not moved:
             moved.append(rename(source, target))
@@ -356,7 +373,8 @@ def test_publication_rechecks_controlled_paths_after_retry(
     monkeypatch: pytest.MonkeyPatch,
     changed: str,
 ) -> None:
-    """Refuse replaced or redirected paths before attempting a locked rename again.
+    """
+    Refuse replaced or redirected paths before attempting a locked rename again.
 
     Parameters
     ----------
@@ -379,19 +397,25 @@ def test_publication_rechecks_controlled_paths_after_retry(
     delays: list[float] = []
 
     def deny_rename(source: Path, target: Path) -> Path:
-        """Keep the staging entry intact while recording the first denied move."""
+        """
+        Keep the staging entry intact while recording the first denied move.
+        """
         nonlocal attempts, child
         attempts += 1
         child = source
         raise error
 
     def redirected_after_wait(path: Path) -> bool:
-        """Expose the selected redirection only after the first failed rename."""
+        """
+        Expose the selected redirection only after the first failed rename.
+        """
         unsafe = {"destination": destination, "ancestor": destination.parent, "child": child}
         return (armed and path == unsafe.get(changed)) or is_redirect(path)
 
     def change_path_during_wait(delay: float) -> None:
-        """Replace destination ownership or expose a redirect during backoff."""
+        """
+        Replace destination ownership or expose a redirect during backoff.
+        """
         nonlocal armed
         delays.append(delay)
         armed = True
@@ -426,7 +450,8 @@ def test_publication_recovers_after_real_windows_file_lock(
     publication_paths: tuple[Path, Path, dict[Path, bytes]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Recover from native WinError 5 after an open child file releases its handle.
+    """
+    Recover from native WinError 5 after an open child file releases its handle.
 
     Parameters
     ----------
@@ -440,7 +465,9 @@ def test_publication_recovers_after_real_windows_file_lock(
     with (staging / "config" / "settings.py").open("rb") as locked:
 
         def release_lock(delay: float) -> None:
-            """Release the native file lock before the next publication attempt."""
+            """
+            Release the native file lock before the next publication attempt.
+            """
             delays.append(delay)
             locked.close()
 
@@ -457,7 +484,9 @@ def test_publication_recovers_after_real_windows_file_lock(
 
 
 def test_prompts_accept_keyboard_input() -> None:
-    """Accept selector navigation and validated text through a controlled terminal."""
+    """
+    Accept selector navigation and validated text through a controlled terminal.
+    """
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         prompts = Prompts(no_color=True)
         pipe.send_text("\x1b[B\r")
@@ -471,7 +500,8 @@ def test_prompts_accept_keyboard_input() -> None:
 
 
 def test_output_and_ui_states(tmp_path: Path) -> None:
-    """Render every state and narrow output without exposing terminal controls.
+    """
+    Render every state and narrow output without exposing terminal controls.
 
     Parameters
     ----------
@@ -514,7 +544,8 @@ def test_output_and_ui_states(tmp_path: Path) -> None:
     ],
 )
 def test_banner_versions_and_logo(width: int, encoding: str) -> None:
-    """Render local runtime information without network access or terminal overflow.
+    """
+    Render local runtime information without network access or terminal overflow.
 
     Parameters
     ----------
@@ -548,7 +579,9 @@ def test_banner_versions_and_logo(width: int, encoding: str) -> None:
 
 
 def test_logo_bitmap_and_palette() -> None:
-    """Preserve every silhouette pixel and the official three-color palette."""
+    """
+    Preserve every silhouette pixel and the official three-color palette.
+    """
     assert len(_LOGO_PIXELS) == 52
     assert {len(row) for row in _LOGO_PIXELS} == {50}
     logo = _brand_logo()
@@ -567,7 +600,9 @@ def test_logo_bitmap_and_palette() -> None:
 
 
 def test_compact_logo_dimensions_and_palette() -> None:
-    """Retain seven compact raster rows and the official three-color palette."""
+    """
+    Retain seven compact raster rows and the official three-color palette.
+    """
     logo = _brand_logo(compact=True)
     rows = logo.plain.splitlines()
     assert len(rows) == 7
@@ -576,7 +611,8 @@ def test_compact_logo_dimensions_and_palette() -> None:
 
 
 def test_post_install_noninteractive_defaults(tmp_path: Path) -> None:
-    """Skip unrequested follow-up work and never prompt for noninteractive defaults.
+    """
+    Skip unrequested follow-up work and never prompt for noninteractive defaults.
 
     Parameters
     ----------
@@ -597,7 +633,8 @@ def test_post_install_noninteractive_defaults(tmp_path: Path) -> None:
 
 
 def test_python_and_connection_checks(tmp_path: Path) -> None:
-    """Verify interpreter and connection readiness without opening database sockets.
+    """
+    Verify interpreter and connection readiness without opening database sockets.
 
     Parameters
     ----------
@@ -621,7 +658,9 @@ def test_python_and_connection_checks(tmp_path: Path) -> None:
 
 
 def test_public_constants_and_validation() -> None:
-    """Verify source catalogs and portable application metadata validation."""
+    """
+    Verify source catalogs and portable application metadata validation.
+    """
     assert __version__
     expected = {
         "master": "master",
@@ -647,7 +686,8 @@ def test_public_constants_and_validation() -> None:
 @pytest.mark.parametrize("failure", [None, "lock", "sync"])
 @pytest.mark.parametrize("stack", [None, *(stack.value for stack in Stack)])
 def test_offline_cli_installation(tmp_path: Path, failure: str | None, stack: str | None) -> None:
-    """Exercise CLI publication and recovery using controlled tool responses.
+    """
+    Exercise CLI publication and recovery using controlled tool responses.
 
     Parameters
     ----------
@@ -676,7 +716,8 @@ def test_offline_cli_installation(tmp_path: Path, failure: str | None, stack: st
         cwd: Path,
         **options: object,
     ) -> subprocess.CompletedProcess:
-        """Supply tool results while creating only the owned fixture application.
+        """
+        Supply tool results while creating only the owned fixture application.
 
         Parameters
         ----------

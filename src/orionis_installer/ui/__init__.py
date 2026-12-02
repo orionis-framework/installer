@@ -23,7 +23,9 @@ def has_tty() -> bool:
 
 
 class UI(Output):
-    """Coordinate rendering and interactive prompts for installer phases."""
+    """
+    Coordinate rendering and interactive prompts for installer phases.
+    """
 
     def __init__(
         self, *, no_color: bool = False, file: TextIO | None = None, width: int | None = None
@@ -46,7 +48,8 @@ class UI(Output):
 
     @property
     def prompts(self) -> Prompts:
-        """Create the interactive prompt provider on first use.
+        """
+        Create the interactive prompt provider on first use.
 
         Returns
         -------
@@ -117,7 +120,8 @@ class UI(Output):
         *,
         descriptions: Mapping[str, str] | None = None,
     ) -> str:
-        """Select and report a choice from an interactive terminal.
+        """
+        Select and report a choice from an interactive terminal.
 
         Parameters
         ----------
@@ -152,7 +156,8 @@ class UI(Output):
         return value
 
     def confirm(self, label: str, default: bool) -> bool:
-        """Request a yes-or-no decision from an interactive terminal.
+        """
+        Request a yes-or-no decision from an interactive terminal.
 
         Parameters
         ----------
@@ -182,7 +187,8 @@ class UI(Output):
 
 
 def terminal_choice(label: str, choices: list[tuple[str, str]], value: str) -> str:
-    """Combine a selection question with its accepted caption.
+    """
+    Combine a selection question with its accepted caption.
 
     Parameters
     ----------

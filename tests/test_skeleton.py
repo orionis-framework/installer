@@ -1,4 +1,6 @@
-"""Validate real skeleton branches without using external application services."""
+"""
+Validate real skeleton branches without using external application services.
+"""
 
 import ast
 import os
@@ -53,7 +55,8 @@ DATABASE_SELECTIONS = [(value, None) for value in Database] + [
 
 @pytest.fixture(scope="session")
 def skeleton_roots() -> dict[Stack, Path]:
-    """Check every configured audit checkout before running the real matrix.
+    """
+    Check every configured audit checkout before running the real matrix.
 
     Returns
     -------
@@ -80,7 +83,8 @@ def skeleton_roots() -> dict[Stack, Path]:
 
 @pytest.fixture(params=list(Stack), scope="session")
 def skeleton_root(request: pytest.FixtureRequest, skeleton_roots: dict[Stack, Path]) -> Path:
-    """Locate a checked skeleton branch for read-only inspection.
+    """
+    Locate a checked skeleton branch for read-only inspection.
 
     Parameters
     ----------
@@ -98,7 +102,8 @@ def skeleton_root(request: pytest.FixtureRequest, skeleton_roots: dict[Stack, Pa
 
 
 def test_incomplete_skeleton_audit_fails_once(tmp_path: Path) -> None:
-    """Report missing branches once instead of repeating every matrix setup error.
+    """
+    Report missing branches once instead of repeating every matrix setup error.
 
     Parameters
     ----------
@@ -140,7 +145,8 @@ def test_real_environment_matrix(
     database: Database,
     default_database: Database | None,
 ) -> None:
-    """Generate each menu combination from the environment shipped by each stack.
+    """
+    Generate each menu combination from the environment shipped by each stack.
 
     Parameters
     ----------
@@ -185,6 +191,17 @@ def test_real_environment_matrix(
     assert values["FILESYSTEM_DISK"] == plan.active_storage.value
     assert values["DB_CONNECTION"] == plan.active_database.value
     assert values["APP_NAME"] == plan.name
+    expected_keys = {"APP_NAME", "APP_KEY", "DB_CONNECTION", "FILESYSTEM_DISK"}
+    expected_keys.add(
+        "DB_SERVICE_NAME" if plan.active_database == Database.ORACLE else "DB_DATABASE"
+    )
+    if plan.active_database != Database.SQLITE:
+        expected_keys.update(("DB_HOST", "DB_PORT", "DB_USERNAME"))
+    if (skeleton_root / "config" / "mcp.py").is_file():
+        expected_keys.add("CORS_ALLOW_ORIGINS")
+        assert values["CORS_ALLOW_ORIGINS"] == "list:[]"
+    assert set(values) == expected_keys
+    assert values["APP_KEY"] == ""
     assert requirement.extras.issuperset(plan.extras)
     assert Requirement(str(requirement)).specifier == original_requirement.specifier
     assert requirement.marker == original_requirement.marker
@@ -197,7 +214,8 @@ def test_real_environment_matrix(
 
 
 def test_real_skeleton_structure(skeleton_root: Path) -> None:
-    """Check every Python file's syntax and the separated route bootstrap contract.
+    """
+    Check every Python file's syntax and the separated route bootstrap contract.
 
     Parameters
     ----------
@@ -249,7 +267,8 @@ def test_real_installation_and_sqlite_migrations(
     tmp_path: Path,
     skeleton_roots: dict[Stack, Path],
 ) -> None:
-    """Install each official stack and migrate only its disposable SQLite database.
+    """
+    Install each official stack and migrate only its disposable SQLite database.
 
     Parameters
     ----------
@@ -367,7 +386,8 @@ def test_minimal_mcp_configuration(
     storage: Storage,
     database: Database,
 ) -> None:
-    """Configure Slim MCP without distributed database or filesystem overrides.
+    """
+    Configure Slim MCP without distributed database or filesystem overrides.
 
     Parameters
     ----------
@@ -410,11 +430,13 @@ def test_minimal_mcp_configuration(
     assert values["APP_NAME"] == plan.name
     assert values["FILESYSTEM_DISK"] == storage.value
     assert values["DB_CONNECTION"] == database.value
-    assert literal_value(values["DB_DATABASE"])
+    assert values["CORS_ALLOW_ORIGINS"] == "list:[]"
     if database == Database.SQLITE:
-        assert (tmp_path / literal_value(values["DB_DATABASE"])).parent.is_dir()
+        assert (tmp_path / literal_value(values["DB_DATABASE"])).parent == tmp_path / "database"
+        assert (tmp_path / "database").is_dir()
     else:
         assert literal_value(values["DB_SERVICE_NAME"]) == "configure-me"
+        assert "DB_DATABASE" not in values
     assert not (tmp_path / "config/database.py").exists()
     assert not (tmp_path / "config/filesystems.py").exists()
 
@@ -426,7 +448,8 @@ def test_existing_mcp_driver_overrides_are_validated(
     filename: str,
     source: str,
 ) -> None:
-    """Reject broken explicit overrides instead of silently inheriting defaults.
+    """
+    Reject broken explicit overrides instead of silently inheriting defaults.
 
     Parameters
     ----------

@@ -1,4 +1,6 @@
-"""Exercise terminal compatibility, deliberate keyboard input, and useful launch guidance."""
+"""
+Exercise terminal compatibility, deliberate keyboard input, and useful launch guidance.
+"""
 
 import io
 from pathlib import Path
@@ -14,10 +16,13 @@ from orionis_installer.ui.prompts import Prompts
 
 
 class EncodedStream(io.StringIO):
-    """Simulate a redirected terminal with a specific output encoding."""
+    """
+    Simulate a redirected terminal with a specific output encoding.
+    """
 
     def __init__(self, encoding: str) -> None:
-        """Store the simulated stream encoding.
+        """
+        Store the simulated stream encoding.
 
         Parameters
         ----------
@@ -29,7 +34,8 @@ class EncodedStream(io.StringIO):
 
     @property
     def encoding(self) -> str:
-        """Return the simulated terminal encoding.
+        """
+        Return the simulated terminal encoding.
 
         Returns
         -------
@@ -44,7 +50,8 @@ class EncodedStream(io.StringIO):
 def test_redirected_wizard_respects_width_and_encoding(
     width: int, encoding: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Keep progress and branding readable even when color is externally forced.
+    """
+    Keep progress and branding readable even when color is externally forced.
 
     Parameters
     ----------
@@ -70,7 +77,8 @@ def test_redirected_wizard_respects_width_and_encoding(
 
 
 def test_output_sanitizes_controls_without_color(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Drop injected terminal operations and honor the monochrome environment.
+    """
+    Drop injected terminal operations and honor the monochrome environment.
 
     Parameters
     ----------
@@ -90,7 +98,9 @@ def test_output_sanitizes_controls_without_color(monkeypatch: pytest.MonkeyPatch
 
 
 def test_number_shortcuts_reach_every_stack() -> None:
-    """Select each catalog entry by number and explicitly confirm with Enter."""
+    """
+    Select each catalog entry by number and explicitly confirm with Enter.
+    """
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         prompts = Prompts(no_color=True)
         for number, (value, _) in enumerate(STACK_CHOICES, start=1):
@@ -100,7 +110,8 @@ def test_number_shortcuts_reach_every_stack() -> None:
 
 @pytest.mark.parametrize("cancel_key, failure", [("\x03", KeyboardInterrupt), ("\x04", EOFError)])
 def test_number_shortcut_can_be_cancelled(cancel_key: str, failure: type[BaseException]) -> None:
-    """Require Enter before committing a highlighted choice and propagate cancellation.
+    """
+    Require Enter before committing a highlighted choice and propagate cancellation.
 
     Parameters
     ----------
@@ -111,21 +122,32 @@ def test_number_shortcut_can_be_cancelled(cancel_key: str, failure: type[BaseExc
     """
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         pipe.send_text("7" + cancel_key)
+        prompts = Prompts(no_color=True)
         with pytest.raises(failure):
-            Prompts(no_color=True).select("Stack", STACK_CHOICES, "blank")
+            prompts.select("Stack", STACK_CHOICES, "blank")
 
 
 def test_failed_progress_retains_completed_and_unstarted_stages() -> None:
-    """Record actual durations without reporting unexecuted stages as complete."""
+    """
+    Record actual durations without reporting unexecuted stages as complete.
+    """
     stream = io.StringIO()
     with patch("orionis_installer.ui.output.time.monotonic", return_value=10.0) as clock:
         progress = UI(file=stream, width=80).progress()
-        with pytest.raises(RuntimeError, match="failed"), progress:
-            progress.step("Download")
-            clock.return_value = 12.0
-            progress.step("Configure")
-            clock.return_value = 15.0
-            raise RuntimeError("failed")
+
+        def run_stages() -> None:
+            """
+            Interrupt configuration after a completed download.
+            """
+            with progress:
+                progress.step("Download")
+                clock.return_value = 12.0
+                progress.step("Configure")
+                clock.return_value = 15.0
+                raise RuntimeError("failed")
+
+        with pytest.raises(RuntimeError, match="failed"):
+            run_stages()
     assert progress.states == [State.COMPLETED, State.FAILED, State.PENDING, State.PENDING]
     assert progress.durations[:2] == [2.0, 3.0]
     assert "1/4 stages complete" in stream.getvalue()
@@ -138,7 +160,8 @@ def test_failed_progress_retains_completed_and_unstarted_stages() -> None:
 def test_progress_rendering_preserves_stage_details(
     width: int, encoding: str, state: State
 ) -> None:
-    """Render stage status and timing consistently in compact and wide layouts.
+    """
+    Render stage status and timing consistently in compact and wide layouts.
 
     Parameters
     ----------
@@ -176,7 +199,8 @@ def test_progress_rendering_preserves_stage_details(
 
 
 def test_worker_guidance_prepares_queue_before_consuming(tmp_path: Path) -> None:
-    """Prepare the selected queue backend before suggesting separate worker processes.
+    """
+    Prepare the selected queue backend before suggesting separate worker processes.
 
     Parameters
     ----------
@@ -204,7 +228,8 @@ def test_worker_guidance_prepares_queue_before_consuming(tmp_path: Path) -> None
 
 @pytest.mark.parametrize("stack", [Stack.SLIM_REALTIME, Stack.SLIM_MCP])
 def test_service_guidance_matches_the_installed_stack(tmp_path: Path, stack: Stack) -> None:
-    """Offer the appropriate web entry point without an unnecessary database warning.
+    """
+    Offer the appropriate web entry point without an unnecessary database warning.
 
     Parameters
     ----------
@@ -231,7 +256,8 @@ def test_service_guidance_matches_the_installed_stack(tmp_path: Path, stack: Sta
 
 
 def test_incomplete_installation_offers_recovery_only(tmp_path: Path) -> None:
-    """Avoid suggesting startup commands before dependencies have been verified.
+    """
+    Avoid suggesting startup commands before dependencies have been verified.
 
     Parameters
     ----------

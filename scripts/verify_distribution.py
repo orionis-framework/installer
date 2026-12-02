@@ -156,6 +156,11 @@ def verify_application(
     assert response.returncode == 0, f"{stack.value}: {response.stdout} {response.stderr}"
     assert (project / ".git").is_dir() and (project / "uv.lock").is_file()  # NOSONAR
     application_environment = read_env(project / ".env")
+    expected_keys = {"APP_NAME", "APP_KEY", "DB_CONNECTION", "DB_DATABASE", "FILESYSTEM_DISK"}
+    if (project / "config" / "mcp.py").is_file():
+        expected_keys.add("CORS_ALLOW_ORIGINS")
+        assert application_environment["CORS_ALLOW_ORIGINS"] == "list:[]"
+    assert application_environment.keys() == expected_keys
     key = application_environment["APP_KEY"]
     assert key and key not in response.stdout and key not in response.stderr
     assert application_environment["APP_NAME"] == name

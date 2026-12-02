@@ -85,7 +85,8 @@ _LOGO_PIXELS = (
 
 
 def _compact_logo_pixels() -> tuple[str, ...]:
-    """Reduce the bitmap to two-by-two blocks and pad the final raster.
+    """
+    Reduce the bitmap to two-by-two blocks and pad the final raster.
 
     Returns
     -------
@@ -159,7 +160,9 @@ def _brand_logo(*, compact: bool = False) -> Text:
 
 
 class Output:
-    """Present plans, progress, diagnostics, and executable next steps."""
+    """
+    Present plans, progress, diagnostics, and executable next steps.
+    """
 
     def __init__(
         self, *, no_color: bool = False, file: TextIO | None = None, width: int | None = None
@@ -677,7 +680,9 @@ class Output:
 
 
 class InstallationProgress:
-    """Track actual stage transitions without estimating network completion."""
+    """
+    Track actual stage transitions without estimating network completion.
+    """
 
     def __init__(self, output: Output) -> None:
         """
@@ -762,7 +767,8 @@ class InstallationProgress:
             self.output.console.print(line)
 
     def _row(self, table: Table, index: int, label: str, state: State, *, compact: bool) -> None:
-        """Add the stage caption and optional status and timing cells.
+        """
+        Add the stage caption and optional status and timing cells.
 
         Parameters
         ----------

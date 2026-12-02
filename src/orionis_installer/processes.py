@@ -246,7 +246,9 @@ def resolve_executable(  # NOSONAR
 
 
 class _WindowsJob:
-    """Own Windows descendants independently of their process leader."""
+    """
+    Own Windows descendants independently of their process leader.
+    """
 
     def __init__(self, process: subprocess.Popen[str]) -> None:
         """
@@ -265,7 +267,9 @@ class _WindowsJob:
         from ctypes import wintypes
 
         class BasicLimits(ctypes.Structure):
-            """Represent the native basic job limits structure."""
+            """
+            Represent the native basic job limits structure.
+            """
 
             _fields_ = [
                 ("process_time", ctypes.c_int64),
@@ -280,7 +284,9 @@ class _WindowsJob:
             ]
 
         class Iocounters(ctypes.Structure):
-            """Represent native job input and output counters."""
+            """
+            Represent native job input and output counters.
+            """
 
             _fields_ = [
                 (name, ctypes.c_uint64)
@@ -288,7 +294,9 @@ class _WindowsJob:
             ]
 
         class ExtendedLimits(ctypes.Structure):
-            """Combine native job lifetime and resource limits."""
+            """
+            Combine native job lifetime and resource limits.
+            """
 
             _fields_ = [
                 ("basic", BasicLimits),
@@ -334,7 +342,9 @@ class _WindowsJob:
             raise OSError(MESSAGES["windows_process_isolation_failed"])
 
     def close(self) -> None:
-        """Release the job and terminate its owned descendants."""
+        """
+        Release the job and terminate its owned descendants.
+        """
         if self.handle:
             self.kernel.CloseHandle(self.handle)
             self.handle = None
@@ -361,7 +371,9 @@ def _resume_windows_process(process: subprocess.Popen[str]) -> None:
     from ctypes import wintypes
 
     class ThreadEntry(ctypes.Structure):
-        """Represent an entry in a native thread snapshot."""
+        """
+        Represent an entry in a native thread snapshot.
+        """
 
         _fields_ = [
             ("size", wintypes.DWORD),
@@ -440,7 +452,8 @@ def _defer_spawn_interrupt() -> Iterator[None]:
     interrupted = False
 
     def remember_interrupt(signum: int, frame: object) -> None:
-        """Record an interrupt without interrupting child ownership setup.
+        """
+        Record an interrupt without interrupting child ownership setup.
 
         Parameters
         ----------
@@ -462,7 +475,9 @@ def _defer_spawn_interrupt() -> Iterator[None]:
 
 
 class Runner:
-    """Capture tools without exposing their output, and reap owned children."""
+    """
+    Capture tools without exposing their output, and reap owned children.
+    """
 
     def __init__(self, *, environ: Mapping[str, str] | None = None) -> None:
         """

@@ -68,7 +68,8 @@ def configure_pyproject(  # NOSONAR
     python_version: str = "3.14.0",
     distribution_name: str | None = None,
 ) -> Requirement:
-    """Apply application metadata and extras while preserving template constraints.
+    """
+    Apply application metadata and extras while preserving template constraints.
 
     Parameters
     ----------
@@ -210,6 +211,31 @@ def environment_example(root: Path) -> Path:
     raise CompatibilityError(MESSAGES["environment_example_missing"])
 
 
+def _environment_keys(tree: ast.Module) -> set[str]:
+    """
+    Collect the literal keys a skeleton configuration reads through ``Env.get``.
+
+    Parameters
+    ----------
+    tree : ast.Module
+        Parsed skeleton configuration module.
+
+    Returns
+    -------
+    set[str]
+        Names explicitly available for the installer to configure.
+    """
+    keys: set[str] = set()
+    for node in ast.walk(tree):
+        match node:
+            case ast.Call(
+                func=ast.Attribute(value=ast.Name(id="Env"), attr="get"),
+                args=[ast.Constant(value=str(key)), *_],
+            ):
+                keys.add(key)
+    return keys
+
+
 def config_contract(root: Path, plan: InstallationPlan) -> None:
     """
     Verify explicit driver overrides, allowing inherited framework defaults.
@@ -237,17 +263,7 @@ def config_contract(root: Path, plan: InstallationPlan) -> None:
             tree = ast.parse(path.read_text(encoding="utf-8"))
         except (SyntaxError, UnicodeError) as exc:
             raise CompatibilityError(MESSAGES["skeleton_configuration_unreadable"]) from exc
-        keys = {
-            n.args[0].value
-            for n in ast.walk(tree)
-            if isinstance(n, ast.Call)
-            and isinstance(n.func, ast.Attribute)
-            and isinstance(n.func.value, ast.Name)
-            and n.func.value.id == "Env"
-            and n.func.attr == "get"
-            and n.args
-            and isinstance(n.args[0], ast.Constant)
-        }
+        keys = _environment_keys(tree)
         calls = [
             n
             for n in ast.walk(tree)
@@ -266,6 +282,8 @@ def config_contract(root: Path, plan: InstallationPlan) -> None:
             raise CompatibilityError(
                 MESSAGES["skeleton_selection_unsupported"].format(active=active)
             )
+        if active == Database.ORACLE.value and "DB_SERVICE_NAME" not in keys:
+            raise CompatibilityError(MESSAGES["oracle_service_unsupported"])
 
 
 _ENV_GROUPS = (
@@ -301,7 +319,8 @@ _ORIONIS_TYPE_PREFIXES = {
 
 
 def _environment_group(key: str) -> str:
-    """Resolve the environment block shared by related service settings.
+    """
+    Resolve the environment block shared by related service settings.
 
     Parameters
     ----------
@@ -324,7 +343,8 @@ def _environment_group(key: str) -> str:
 
 
 def _quoted_value(value: str) -> str:
-    """Quote dotenv text with double quotes unless single quotes avoid escaping.
+    """
+    Quote dotenv text with double quotes unless single quotes avoid escaping.
 
     Parameters
     ----------
@@ -342,7 +362,8 @@ def _quoted_value(value: str) -> str:
 
 
 def _assignment(key: str, value: str, quote_mode: str, newline: str) -> str:
-    """Encode one assignment without interpreting its value or expanding references.
+    """
+    Encode one assignment without interpreting its value or expanding references.
 
     Parameters
     ----------
@@ -375,7 +396,8 @@ def _assignment(key: str, value: str, quote_mode: str, newline: str) -> str:
 
 
 def _inline_comment(raw: str) -> str:  # NOSONAR
-    """Preserve a trailing comment outside an assignment's quoted value.
+    """
+    Preserve a trailing comment outside an assignment's quoted value.
 
     Parameters
     ----------
@@ -411,36 +433,9 @@ def _inline_comment(raw: str) -> str:  # NOSONAR
     return tail.rstrip("\r\n") if leading and tail.startswith("#") else ""
 
 
-def _normalize_environment_quotes(text: str) -> str:
-    """Apply the quoting policy to template strings without altering their values.
-
-    Parameters
-    ----------
-    text : str
-        Template contents, including comments and optionally multiline values.
-
-    Returns
-    -------
-    str
-        Contents retaining unquoted values, duplicate bindings, and line endings.
-    """
-    output: list[str] = []
-    for binding in parse_stream(io.StringIO(text)):
-        raw = binding.original.string
-        head, separator, tail = raw.partition("=")
-        stripped = tail.lstrip(" \t")
-        if binding.value is not None and stripped.startswith(("'", '"')):
-            leading = tail[: len(tail) - len(stripped)]
-            comment = _inline_comment(raw)
-            ending = re.search(r"(?:\r\n|\r|\n)\Z", raw)
-            raw = head + separator + leading + _quoted_value(binding.value)
-            raw += (" " + comment if comment else "") + (ending.group() if ending else "")
-        output.append(raw)
-    return "".join(output)
-
-
 def _updated_environment(text: str, key: str, value: str, quote_mode: str) -> str:  # NOSONAR
-    """Replace a value in place or insert it into its existing service block.
+    """
+    Replace a value in place or insert it into its existing service block.
 
     Parameters
     ----------
@@ -501,7 +496,8 @@ def _updated_environment(text: str, key: str, value: str, quote_mode: str) -> st
 
 
 def _write_environment(path: Path, text: str) -> None:
-    """Atomically replace an environment file while retrying transient Windows locks.
+    """
+    Atomically replace an environment file while retrying transient Windows locks.
 
     Parameters
     ----------
@@ -547,7 +543,8 @@ def _write_environment(path: Path, text: str) -> None:
 
 
 def set_env_value(path: Path, key: str, value: str, *, quote_mode: str = "always") -> None:
-    """Write a typed environment value inside its related configuration block.
+    """
+    Write a typed environment value inside its related configuration block.
 
     Parameters
     ----------
@@ -578,7 +575,8 @@ def set_env_value(path: Path, key: str, value: str, *, quote_mode: str = "always
 
 
 def _set_env_key(path: Path, key: str, value: str, *, quote_mode: str = "always") -> None:
-    """Keep internal callers on the shared grouped environment writer.
+    """
+    Keep internal callers on the shared grouped environment writer.
 
     Parameters
     ----------
@@ -612,8 +610,7 @@ def set_literal_env(path: Path, key: str, value: str) -> None:
     value : str
         Text that must reach the application exactly as entered.
     """
-    literal = _base64_literal(value) if "${" in value else _literal_text(value)
-    _set_env_key(path, key, literal)
+    _set_env_key(path, key, _literal_text(value))
 
 
 def read_env(path: Path) -> dict[str, str | None]:
@@ -694,7 +691,8 @@ def valid_sqlite_path(database: str) -> bool:
 
 
 def _prepare_sqlite_database(root: Path, database: str) -> None:
-    """Prepare the parent directory for a persistent application-local SQLite file.
+    """
+    Prepare the parent directory for a persistent application-local SQLite file.
 
     Parameters
     ----------
@@ -716,12 +714,15 @@ def _prepare_sqlite_database(root: Path, database: str) -> None:
 
 
 def _base64_literal(value: str) -> str:
-    """Encode a UTF-8 string using Orionis' Base64 type prefix."""
+    """
+    Encode a UTF-8 string using Orionis' Base64 type prefix.
+    """
     return "base64:" + base64.b64encode(value.encode("utf-8")).decode("ascii")
 
 
 def _literal_text(value: str) -> str:
-    """Keep text readable while preventing Orionis from coercing its string type.
+    """
+    Encode literal text for dotenv interpolation and Orionis type conversion.
 
     Parameters
     ----------
@@ -731,9 +732,10 @@ def _literal_text(value: str) -> str:
     Returns
     -------
     str
-        Text protected from implicit parsing when needed. If the string prefix
-        would strip significant leading whitespace, use a Base64 literal instead.
+        Plain text when safe, otherwise an explicitly typed Orionis string.
     """
+    if "${" in value:
+        return _base64_literal(value)
     prefix, separator, _ = value.partition(":")
     typed = separator and prefix.strip().lower() in _ORIONIS_TYPE_PREFIXES
     if not typed and value.strip().lower() not in {
@@ -754,8 +756,9 @@ def _literal_text(value: str) -> str:
     return "str:" + value
 
 
-def configure_environment(root: Path, plan: InstallationPlan) -> None:  # NOSONAR
-    """Create a local environment and consume its successfully applied examples.
+def configure_environment(root: Path, plan: InstallationPlan) -> None:
+    """
+    Write the application identity and selected drivers to a private environment file.
 
     Parameters
     ----------
@@ -767,7 +770,7 @@ def configure_environment(root: Path, plan: InstallationPlan) -> None:  # NOSONA
     Returns
     -------
     None
-        Publish grouped settings, retain the reference, and remove consumed examples.
+        Keep the full reference at the project root for optional settings.
 
     Raises
     ------
@@ -779,42 +782,37 @@ def configure_environment(root: Path, plan: InstallationPlan) -> None:  # NOSONA
     values = read_env(example)
     if not {"APP_NAME", "APP_KEY"} <= values.keys():
         raise CompatibilityError(MESSAGES["environment_keys_missing"])
-    with example.open(encoding="utf-8", newline="") as source:
-        text = _normalize_environment_quotes(source.read())
-    updates = [
-        ("APP_NAME", _literal_text(plan.name), "always"),
-        ("FILESYSTEM_DISK", plan.active_storage.value, "always"),
-        ("DB_CONNECTION", plan.active_database.value, "always"),
-    ]
-    if plan.active_database == Database.SQLITE:
-        database = literal_value(values.get("DB_DATABASE", "database/database.sqlite"))
-        _prepare_sqlite_database(root, database)
-        if "DB_DATABASE" not in values:
-            updates.append(("DB_DATABASE", database, "always"))
-        # SQLite creates the file on first migration; never truncate template data.
+    database = plan.active_database
+    lines = [f"APP_NAME={_quoted_value(_literal_text(plan.name))}", "APP_KEY="]
+    if (root / "config" / "mcp.py").is_file():
+        # The MCP configuration otherwise allows the inspector's browser origin.
+        lines.extend(["", 'CORS_ALLOW_ORIGINS="list:[]"'])
+    lines.extend(["", f"DB_CONNECTION={_quoted_value(database.value)}"])
+    if database == Database.SQLITE:
+        filename = literal_value(values.get("DB_DATABASE", "database/database.sqlite"))
+        _prepare_sqlite_database(root, filename)
+        lines.append(f"DB_DATABASE={_quoted_value(_literal_text(filename))}")
     else:
-        for key, value in (
-            ("DB_HOST", literal_value(values.get("DB_HOST")) or "127.0.0.1"),
-            ("DB_DATABASE", plan.name),
-            ("DB_USERNAME", "configure-me"),
-        ):
-            updates.append((key, _literal_text(value), "always"))
-        updates.append(("DB_PORT", str(PORTS[plan.active_database]), "never"))
-        if plan.active_database == Database.ORACLE:
-            database_config = root / "config" / "database.py"
-            if database_config.exists():
-                config = database_config.read_text(encoding="utf-8")
-                if '"DB_SERVICE_NAME"' not in config and "'DB_SERVICE_NAME'" not in config:
-                    raise CompatibilityError(MESSAGES["oracle_service_unsupported"])
-            updates.append(("DB_SERVICE_NAME", "configure-me", "always"))
-        # DB_PASSWORD remains absent/commented. Do not manufacture credentials.
-    for key, value, quote_mode in updates:
-        text = _updated_environment(text, key, value, quote_mode)
-    _write_environment(root / ".env", text)
-    (root / ".env").chmod(0o600)
-    # Both examples were checked for ambiguity before configuration. Keep the reference.
-    for filename in (".env.example", "env.example"):
-        (root / filename).unlink(missing_ok=True)
+        lines.extend(
+            [
+                'DB_HOST="127.0.0.1"',
+                f"DB_PORT={PORTS[database]}",
+                'DB_SERVICE_NAME="configure-me"'
+                if database == Database.ORACLE
+                else f"DB_DATABASE={_quoted_value(_literal_text(plan.name))}",
+                'DB_USERNAME="configure-me"',
+            ]
+        )
+    lines.extend(["", f"FILESYSTEM_DISK={_quoted_value(plan.active_storage.value)}", ""])
+    environment = root / ".env"
+    _write_environment(environment, "\n".join(lines))
+    environment.chmod(0o600)
+
+    reference = root / ".env.reference"
+    if not reference.exists():
+        example.replace(reference)
+    for legacy_name in (".env.example", "env.example"):
+        (root / legacy_name).unlink(missing_ok=True)
 
 
 def ensure_gitignore(root: Path) -> None:

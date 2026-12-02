@@ -1,4 +1,6 @@
-"""Verify environment generation against minimal skeleton contracts."""
+"""
+Verify environment generation against minimal skeleton contracts.
+"""
 
 import errno
 import os
@@ -10,7 +12,6 @@ from dotenv import dotenv_values
 from orionis_installer.configuration import (
     PORTS,
     _inline_comment,
-    _normalize_environment_quotes,
     configure_environment,
     configure_pyproject,
     literal_value,
@@ -32,7 +33,8 @@ def test_manifest_driver_extras(
     storage: Storage,
     database: Database,
 ) -> None:
-    """Request only the framework extras required by the selected drivers.
+    """
+    Request only the framework extras required by the selected drivers.
 
     Parameters
     ----------
@@ -81,7 +83,8 @@ def test_minimal_environment_supports_database(
     winerror: int | None,
     database_directory: bool,
 ) -> None:
-    """Generate every concrete database from the skeleton's minimal environment.
+    """
+    Generate every concrete database from the skeleton's minimal environment.
 
     Parameters
     ----------
@@ -102,7 +105,9 @@ def test_minimal_environment_supports_database(
     delays: list[float] = []
 
     def replace_with_lock(source: Path, destination: Path) -> None:
-        """Simulate two transient locks without changing the destination."""
+        """
+        Simulate two transient locks without changing the destination.
+        """
         nonlocal attempts
         attempts += 1
         if winerror is not None and attempts <= 2:
@@ -155,10 +160,12 @@ def test_minimal_environment_supports_database(
     else:
         assert values["DB_HOST"] == "127.0.0.1"
         assert values["DB_USERNAME"] == "configure-me"
-        assert values["DB_DATABASE"] == plan.name
         assert f"DB_PORT={PORTS[database]}\n" in (tmp_path / ".env").read_text(encoding="utf-8")
         if database == Database.ORACLE:
             assert values["DB_SERVICE_NAME"] == "configure-me"
+            assert "DB_DATABASE" not in values
+        else:
+            assert values["DB_DATABASE"] == plan.name
 
 
 @pytest.mark.parametrize(
@@ -178,7 +185,8 @@ def test_environment_write_preserves_file_on_persistent_error(
     winerror: int | None,
     expected_attempts: int,
 ) -> None:
-    """Bound Windows retries and propagate other failures without changing the file.
+    """
+    Bound Windows retries and propagate other failures without changing the file.
 
     Parameters
     ----------
@@ -203,7 +211,9 @@ def test_environment_write_preserves_file_on_persistent_error(
     delays: list[float] = []
 
     def deny_replacement(source: Path, destination: Path) -> None:
-        """Keep the original file intact while reporting the same failure."""
+        """
+        Keep the original file intact while reporting the same failure.
+        """
         nonlocal attempts
         attempts += 1
         raise error
@@ -223,7 +233,8 @@ def test_environment_write_preserves_file_on_persistent_error(
 
 @pytest.mark.parametrize("value", [".", "./", "", ":memory:", "../data.sqlite", "file:test"])
 def test_sqlite_rejects_nonpersistent_paths(value: str) -> None:
-    """Reject paths that do not identify a persistent application-local file.
+    """
+    Reject paths that do not identify a persistent application-local file.
 
     Parameters
     ----------
@@ -233,35 +244,119 @@ def test_sqlite_rejects_nonpersistent_paths(value: str) -> None:
     assert not valid_sqlite_path(value)
 
 
-def test_reference_only_skeleton_generates_the_application_environment(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("database", "port"),
+    [
+        (Database.SQLITE, None),
+        (Database.MYSQL, "3306"),
+        (Database.PGSQL, "5432"),
+        (Database.ORACLE, "1521"),
+        (Database.SQLSERVER, "1433"),
+        (Database.REDSHIFT, "5439"),
+        (Database.ALL, None),
+    ],
+)
+@pytest.mark.parametrize("storage", list(Storage))
+def test_reference_only_skeleton_generates_the_application_environment(
+    tmp_path: Path,
+    database: Database,
+    port: str | None,
+    storage: Storage,
+) -> None:
     """
-    Keep the full reference while applying project settings to a private copy.
+    Generate only the active connection settings and leave the full reference intact.
 
     Parameters
     ----------
     tmp_path : Path
         Isolated root for a skeleton distributing only an environment reference.
+    database : Database
+        Database driver or aggregate selected in the installer.
+    port : str or None
+        Default TCP port for a network database.
+    storage : Storage
+        Storage driver or aggregate selected in the installer.
     """
     reference = tmp_path / ".env.reference"
     contents = (
-        b'# Application\r\nAPP_NAME="Orionis Application"\r\nAPP_KEY=\r\n'
+        b'# Application\r\nAPP_NAME="Orionis Application"\r\nAPP_KEY=reference-canary-key\r\n'
         b'APP_DEBUG=True\r\nDB_CONNECTION="sqlite"\r\nDB_DATABASE="database/local.sqlite"\r\n'
+        b"DB_HOST=db.example.org\r\nDB_PORT=31337\r\nDB_USERNAME=sample\r\n"
+        b"DB_PASSWORD=reference-canary-password\r\nDB_SERVICE_NAME=sample\r\n"
         b'FILESYSTEM_DISK="local"\r\nQUEUE_CONNECTION="sync"\r\nSESSION_DRIVER="memory"\r\n'
-        b'MAIL_FROM_NAME="${APP_NAME}"\r\n# MAIL_PASSWORD="optional"\r\n'
+        b'MAIL_FROM_NAME="${APP_NAME}"\r\n# MAIL_PASSWORD="reference-canary-mail"\r\n'
+        b"S3_SECRET=reference-canary-s3\r\nAZURE_ACCOUNT_KEY=reference-canary-azure\r\n"
+        b"GCS_KEY_FILE=reference-canary-gcs\r\nHTTP_CLIENT_ENABLED=True\r\n"
         b'QUEUE_WORKER_BACKOFF="tuple:(0.0,)"\r\n'
     )
     reference.write_bytes(contents)
-    configure_environment(tmp_path, InstallationPlan(name="catalog", path=tmp_path))
+    plan = InstallationPlan(name="catalog", path=tmp_path, database=database, storage=storage)
+    configure_environment(tmp_path, plan)
 
     environment = tmp_path / ".env"
-    expected = read_env(reference) | {"APP_NAME": "catalog"}
+    active = Database.SQLITE if database == Database.ALL else database
+    expected = {
+        "APP_NAME": "catalog",
+        "APP_KEY": "",
+        "DB_CONNECTION": active.value,
+        "FILESYSTEM_DISK": Storage.LOCAL.value if storage == Storage.ALL else storage.value,
+    }
+    if active == Database.SQLITE:
+        expected["DB_DATABASE"] = "database/local.sqlite"
+        assert (tmp_path / "database").is_dir()
+    else:
+        assert port is not None
+        expected.update(DB_HOST="127.0.0.1", DB_PORT=port, DB_USERNAME="configure-me")
+        if active == Database.ORACLE:
+            expected["DB_SERVICE_NAME"] = "configure-me"
+        else:
+            expected["DB_DATABASE"] = "catalog"
     assert read_env(environment) == expected
-    assert dotenv_values(environment)["MAIL_FROM_NAME"] == "catalog"
-    assert (tmp_path / "database").is_dir()
     assert reference.read_bytes() == contents
-    assert b'# MAIL_PASSWORD="optional"\r\n' in environment.read_bytes()
+    assert b"reference-canary" not in environment.read_bytes()
     if os.name == "posix":
         assert environment.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("stack", list(Stack))
+def test_mcp_origin_policy_ignores_the_reference_example(tmp_path: Path, stack: Stack) -> None:
+    """
+    Keep a reference origin out of new projects and require an explicit opt-in for MCP.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable project root reflecting the stack's MCP configuration layout.
+    stack : Stack
+        Official skeleton used to create a project with SQLite and S3.
+    """
+    has_mcp = stack in {Stack.BLANK, Stack.MASTER, Stack.SLIM_MCP}
+    if has_mcp:
+        (tmp_path / "config").mkdir()
+        (tmp_path / "config" / "mcp.py").touch()
+    reference = tmp_path / ".env.reference"
+    contents = (
+        b"APP_NAME=template\nAPP_KEY=\n"
+        b"""CORS_ALLOW_ORIGINS="list:['https://reference.example.invalid']"\n"""
+        b"S3_KEY=reference-canary\n"
+    )
+    reference.write_bytes(contents)
+    plan = InstallationPlan(name="catalog", path=tmp_path, stack=stack, storage=Storage.S3)
+
+    configure_environment(tmp_path, plan)
+
+    expected = {
+        "APP_NAME": "catalog",
+        "APP_KEY": "",
+        "DB_CONNECTION": "sqlite",
+        "DB_DATABASE": "database/database.sqlite",
+        "FILESYSTEM_DISK": "s3",
+    }
+    if has_mcp:
+        expected["CORS_ALLOW_ORIGINS"] = "list:[]"
+    assert read_env(tmp_path / ".env") == expected
+    assert b"reference.example.invalid" not in (tmp_path / ".env").read_bytes()
+    assert reference.read_bytes() == contents
 
 
 def test_incomplete_reference_does_not_create_an_environment(tmp_path: Path) -> None:
@@ -283,15 +378,12 @@ def test_incomplete_reference_does_not_create_an_environment(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize("filename", [".env.example", "env.example", "both"])
-@pytest.mark.parametrize("database", list(Database))
-@pytest.mark.parametrize("storage", list(Storage))
-def test_environment_adds_missing_sections_and_retains_reference(
-    tmp_path: Path,
-    filename: str,
-    database: Database,
-    storage: Storage,
+@pytest.mark.parametrize("has_reference", [True, False])
+def test_legacy_example_supplies_sqlite_path_and_retains_reference(
+    tmp_path: Path, filename: str, has_reference: bool
 ) -> None:
-    """Configure inherited defaults and remove only successfully consumed examples.
+    """
+    Use the preferred legacy path and retain a byte-identical reference.
 
     Parameters
     ----------
@@ -299,68 +391,59 @@ def test_environment_adds_missing_sections_and_retains_reference(
         Isolated application directory.
     filename : str
         Preferred, legacy, or duplicate equivalent template filenames.
-    database : Database
-        Database selection requiring inherited core configuration.
-    storage : Storage
-        Storage selection requiring an explicit effective disk.
+    has_reference : bool
+        Whether a separate reference already specifies a different database path.
     """
     original = (
-        'APP_NAME=Template\nAPP_KEY="base64:dGVzdC1rZXk="\n\nCACHE_STORE=file\n\n'
-        "LOG_CHANNEL=single\n\nQUEUE_CONNECTION=database\n\nREALTIME_HOST=127.0.0.1\n"
+        b'APP_NAME=Template\r\nAPP_KEY="legacy-canary"\r\nDB_DATABASE=var/legacy.sqlite\r\n'
+        b"CACHE_STORE=file\r\nQUEUE_CONNECTION=database\r\n# MAIL_PASSWORD=legacy-canary\r\n"
     )
     examples = (".env.example", "env.example") if filename == "both" else (filename,)
     for example in examples:
-        (tmp_path / example).write_text(original, encoding="utf-8")
-    reference = b"# All settings\r\nAPP_NAME=reference\r\nS3_BUCKET=\r\n"
-    (tmp_path / ".env.reference").write_bytes(reference)
-    plan = InstallationPlan(
-        name="example-app",
-        path=tmp_path,
-        storage=storage,
-        database=database,
-    )
+        (tmp_path / example).write_bytes(original)
+    reference = tmp_path / ".env.reference"
+    full = b"APP_NAME=Reference\r\nAPP_KEY=\r\nDB_DATABASE=var/reference.sqlite\r\nS3_BUCKET=\r\n"
+    if has_reference:
+        reference.write_bytes(full)
 
-    configure_environment(tmp_path, plan)
+    configure_environment(tmp_path, InstallationPlan(name="example-app", path=tmp_path))
 
     path = tmp_path / ".env"
-    result = path.read_text(encoding="utf-8")
-    values = read_env(path)
-    expected = {
+    assert read_env(path) == {
         "APP_NAME": "example-app",
-        "APP_KEY": "base64:dGVzdC1rZXk=",
-        "DB_CONNECTION": plan.active_database.value,
-        "DB_DATABASE": "database/database.sqlite",
-        "FILESYSTEM_DISK": plan.active_storage.value,
-        "CACHE_STORE": "file",
-        "LOG_CHANNEL": "single",
-        "QUEUE_CONNECTION": "database",
-        "REALTIME_HOST": "127.0.0.1",
+        "APP_KEY": "",
+        "DB_CONNECTION": "sqlite",
+        "DB_DATABASE": "var/legacy.sqlite",
+        "FILESYSTEM_DISK": "local",
     }
-    if plan.active_database != Database.SQLITE:
-        expected.update(
-            DB_HOST="127.0.0.1",
-            DB_PORT=str(PORTS[plan.active_database]),
-            DB_DATABASE=plan.name,
-            DB_USERNAME="configure-me",
-        )
-        assert f"DB_PORT={PORTS[plan.active_database]}\n" in result
-    if plan.active_database == Database.ORACLE:
-        expected["DB_SERVICE_NAME"] = "configure-me"
-    assert values == expected
-    assert [key for key, value in values.items() if value and value.startswith("base64:")] == [
-        "APP_KEY"
-    ]
-    assert result.index("APP_KEY=") < result.index("DB_CONNECTION=")
-    assert result.index("DB_DATABASE=") < result.index("CACHE_STORE=")
-    assert result.index("CACHE_STORE=") < result.index("FILESYSTEM_DISK=")
-    assert result.index("FILESYSTEM_DISK=") < result.index("LOG_CHANNEL=")
-    assert "\n\nCACHE_STORE=" in result
-    assert "\n\nFILESYSTEM_DISK=" in result
-    assert "\n\nLOG_CHANNEL=" in result
-    assert (tmp_path / ".env.reference").read_bytes() == reference
+    assert b"legacy-canary" not in path.read_bytes()
+    assert reference.read_bytes() == (full if has_reference else original)
     assert not (tmp_path / ".env.example").exists()
     assert not (tmp_path / "env.example").exists()
     assert not list(tmp_path.glob(".tmp_*"))
+
+
+def test_conflicting_legacy_examples_preserve_all_inputs(tmp_path: Path) -> None:
+    """
+    Reject ambiguous templates before publishing either environment file.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Project root containing incompatible legacy SQLite paths.
+    """
+    plan = InstallationPlan(name="catalog", path=tmp_path)
+    original = {
+        ".env.example": b"APP_NAME=template\nAPP_KEY=\nDB_DATABASE=first.sqlite\n",
+        "env.example": b"APP_NAME=template\nAPP_KEY=\nDB_DATABASE=second.sqlite\n",
+    }
+    for name, content in original.items():
+        (tmp_path / name).write_bytes(content)
+
+    with pytest.raises(CompatibilityError, match="ambiguous"):
+        configure_environment(tmp_path, plan)
+
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == original
 
 
 @pytest.mark.parametrize(
@@ -371,7 +454,8 @@ def test_followup_credentials_preserve_groups_and_original_content(
     tmp_path: Path,
     storage_key: str,
 ) -> None:
-    """Keep connection updates grouped without rewriting unrelated dotenv content.
+    """
+    Keep connection updates grouped without rewriting unrelated dotenv content.
 
     Parameters
     ----------
@@ -385,7 +469,8 @@ def test_followup_credentials_preserve_groups_and_original_content(
     original = (
         "# Local settings\r\nAPP_NAME=demo\r\nAPP_KEY=\r\n\r\n"
         "# Database\r\nexport DB_CONNECTION=sqlite # selected driver\r\n"
-        "DB_DATABASE='database/database.sqlite'\r\n\r\n"
+        "DB_DATABASE='database/database.sqlite'\r\n"
+        "DB_PASSWORD='previous\r\nvalue' # editable credential\r\n\r\n"
         "# Storage\r\nFILESYSTEM_DISK=local\r\nS3_BUCKET=uploads\r\n\r\n"
         "# Logs\r\nLOG_CHANNEL=single\r\n\r\n" + multiline + "MANUAL_VALUE=${APP_NAME}\r\n"
     )
@@ -405,6 +490,8 @@ def test_followup_credentials_preserve_groups_and_original_content(
     assert values["MANUAL_VALUE"] == "${APP_NAME}"
     assert 'export DB_CONNECTION="pgsql" # selected driver\r\n' in result
     assert "DB_DATABASE='database/database.sqlite'\r\n" in result
+    assert " # editable credential\r\n" in result
+    assert "previous" not in result
     assert result.index("DB_DATABASE=") < result.index("DB_PASSWORD=")
     assert result.index("DB_PASSWORD=") < result.index("DB_PORT=")
     assert result.index("DB_PORT=") < result.index("# Storage")
@@ -431,7 +518,8 @@ def test_followup_credentials_preserve_groups_and_original_content(
     ],
 )
 def test_inline_comments_preserve_dotenv_boundaries(raw: str, comment: str) -> None:
-    """Keep literal hashes and line boundaries distinct from trailing comments.
+    """
+    Keep literal hashes and line boundaries distinct from trailing comments.
 
     Parameters
     ----------
@@ -444,7 +532,8 @@ def test_inline_comments_preserve_dotenv_boundaries(raw: str, comment: str) -> N
 
 
 def test_missing_block_precedes_next_section_comment(tmp_path: Path) -> None:
-    """Keep section comments attached when inserting a previously absent block.
+    """
+    Keep section comments attached when inserting a previously absent block.
 
     Parameters
     ----------
@@ -467,7 +556,8 @@ def test_generation_failure_preserves_templates_and_previous_environment(
     monkeypatch: pytest.MonkeyPatch,
     existing_environment: bool,
 ) -> None:
-    """Retain templates and existing secrets when an atomic replacement fails.
+    """
+    Retain templates and existing secrets when an atomic replacement fails.
 
     Parameters
     ----------
@@ -487,7 +577,9 @@ def test_generation_failure_preserves_templates_and_previous_environment(
         path.write_bytes(b"APP_KEY=existing-secret\n")
 
     def deny_replacement(source: Path, destination: Path) -> None:
-        """Fail before replacing any environment content."""
+        """
+        Fail before replacing any environment content.
+        """
         raise OSError(errno.ENOSPC, "No storage available")
 
     monkeypatch.setattr(os, "replace", deny_replacement)
@@ -508,7 +600,8 @@ def test_invalid_sqlite_template_does_not_publish_environment(
     tmp_path: Path,
     database: str,
 ) -> None:
-    """Validate template database paths before publishing the environment.
+    """
+    Validate template database paths before publishing the environment.
 
     Parameters
     ----------
@@ -541,7 +634,8 @@ def test_invalid_sqlite_template_does_not_publish_environment(
     ],
 )
 def test_invalid_environment_key_does_not_change_file(tmp_path: Path, key: str) -> None:
-    """Reject malformed keys before writing an environment file.
+    """
+    Reject malformed keys before writing an environment file.
 
     Parameters
     ----------
@@ -562,7 +656,8 @@ def test_invalid_environment_key_does_not_change_file(tmp_path: Path, key: str) 
 
 @pytest.mark.parametrize("key", ["_", "APP9", "_APP_1"])
 def test_portable_environment_keys_are_supported(tmp_path: Path, key: str) -> None:
-    """Accept ASCII letters, digits, and underscores in portable environment keys.
+    """
+    Accept ASCII letters, digits, and underscores in portable environment keys.
 
     Parameters
     ----------
@@ -601,7 +696,8 @@ def test_environment_writer_prefers_double_quotes(
     value: str,
     quoted: str,
 ) -> None:
-    """Round-trip values with double quotes unless single quotes avoid escaping.
+    """
+    Round-trip values with double quotes unless single quotes avoid escaping.
 
     Parameters
     ----------
@@ -638,7 +734,8 @@ def test_environment_quoting_modes_remain_supported(
     quote_mode: str,
     stored: str,
 ) -> None:
-    """Preserve automatic and unquoted assignments under the shared quoting policy.
+    """
+    Preserve automatic and unquoted assignments under the shared quoting policy.
 
     Parameters
     ----------
@@ -661,7 +758,8 @@ def test_environment_quoting_modes_remain_supported(
 
 
 def test_invalid_quoting_mode_does_not_change_environment(tmp_path: Path) -> None:
-    """Reject unknown quoting policies without changing the environment file.
+    """
+    Reject unknown quoting policies without changing the environment file.
 
     Parameters
     ----------
@@ -703,7 +801,8 @@ def test_application_name_is_readable_without_changing_its_type(
     stored: str,
     database: Database,
 ) -> None:
-    """Keep application and database names readable without automatic type coercion.
+    """
+    Keep application and database names readable without automatic type coercion.
 
     Parameters
     ----------
@@ -729,77 +828,12 @@ def test_application_name_is_readable_without_changing_its_type(
         assert literal_value(read_env(path)["DB_DATABASE"]) == name
 
 
-def test_generation_normalizes_template_quotes_without_changing_values(tmp_path: Path) -> None:
-    """Normalize quoted templates while retaining types, duplicates, and comments.
-
-    Parameters
-    ----------
-    tmp_path : Path
-        Isolated application directory containing a mixed-quote template.
-    """
-    original = (
-        "# Application\r\nAPP_NAME='Template' # application name\r\nAPP_KEY=\r\n"
-        "APP_ENV='local' # environment\r\nAPP_DEBUG=True\r\nAPP_PORT=8000\r\n"
-        'APP_URL="http://127.0.0.1:8000"\r\n'
-        "CUSTOM_TEXT='first\r\nsecond # kept' # multiline\r\n"
-        "DOUBLE_QUOTES='say \"hello\"' # avoid escaping\r\n"
-        'BOTH_QUOTES="it\'s \\"quoted\\"" # both delimiters\r\n'
-        "CUSTOM_PATH='C:\\temp\\new'\r\n"
-        "DUPLICATE='first'\r\nDUPLICATE='last'\r\n"
-        "MANUAL_VALUE='${APP_NAME}'\r\nUNASSIGNED\r\n\r\n"
-        "# Database\r\nDB_CONNECTION='sqlite'\r\n"
-        "DB_DATABASE='database/database.sqlite'\r\n"
-    )
-    example = tmp_path / ".env.example"
-    example.write_bytes(original.encode("utf-8"))
-    expected = read_env(example)
-    expected.update(APP_NAME="orionis-mcp", FILESYSTEM_DISK="local")
-
-    configure_environment(tmp_path, InstallationPlan(name="orionis-mcp", path=tmp_path))
-
-    path = tmp_path / ".env"
-    result = path.read_bytes().decode("utf-8")
-    assert read_env(path) == expected
-    assert result.startswith('# Application\r\nAPP_NAME="orionis-mcp" # application name\r\n')
-    assert 'APP_ENV="local" # environment\r\n' in result
-    assert "APP_DEBUG=True\r\nAPP_PORT=8000\r\n" in result
-    assert 'CUSTOM_TEXT="first\r\nsecond # kept" # multiline\r\n' in result
-    assert "DOUBLE_QUOTES='say \"hello\"' # avoid escaping\r\n" in result
-    assert 'BOTH_QUOTES="it\'s \\"quoted\\"" # both delimiters\r\n' in result
-    assert 'DUPLICATE="first"\r\nDUPLICATE="last"\r\n' in result
-    assert 'MANUAL_VALUE="${APP_NAME}"\r\nUNASSIGNED\r\n' in result
-    assert 'DB_DATABASE="database/database.sqlite"\r\n' in result
-    assert result.count("\n") == result.count("\r\n")
-
-
-@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r", ""])
-@pytest.mark.parametrize("value", ["plain", "first\r\nsecond", "first\nsecond"])
-def test_template_quote_normalization_preserves_each_line_ending(
-    newline: str,
-    value: str,
-) -> None:
-    """Keep assignment terminators independent from newlines inside their values.
-
-    Parameters
-    ----------
-    newline : str
-        Existing assignment terminator, or an empty string at end of file.
-    value : str
-        Single-line or multiline value whose embedded newlines must be preserved.
-    """
-    text = f"SETTING='{value}' # retained{newline}"
-
-    normalized = _normalize_environment_quotes(text)
-
-    assert normalized == f'SETTING="{value}" # retained{newline}'
-    assert _normalize_environment_quotes(normalized) == normalized
-
-
 def test_user_credentials_remain_literal_when_dotenv_expands_template_values(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Preserve user credentials through dotenv interpolation and Orionis decoding.
+    """
+    Preserve user credentials through dotenv interpolation and Orionis decoding.
 
     Parameters
     ----------
@@ -845,7 +879,8 @@ def test_user_credentials_remain_literal_when_dotenv_expands_template_values(
     ],
 )
 def test_literal_credentials_preserve_string_types(tmp_path: Path, value: str) -> None:
-    """Use a readable string marker only when Orionis would interpret literal text.
+    """
+    Use a readable string marker only when Orionis would interpret literal text.
 
     Parameters
     ----------
@@ -879,7 +914,8 @@ def test_literal_credentials_keep_significant_leading_space(tmp_path: Path, valu
     path.touch()
     set_literal_env(path, "DB_PASSWORD", value)
     stored = dotenv_values(path)["DB_PASSWORD"]
-    assert stored is not None and stored.startswith("base64:")
+    assert stored is not None
+    assert stored.startswith("base64:")
     assert literal_value(stored) == value
 
 
@@ -888,7 +924,8 @@ def test_literal_credentials_keep_significant_leading_space(tmp_path: Path, valu
     [("base64:c2VjcmV0", "secret"), ("str:123", "123"), ("direct", "direct")],
 )
 def test_existing_literal_values_remain_readable(stored: str, value: str) -> None:
-    """Retain read compatibility with existing environments after changing writes.
+    """
+    Retain read compatibility with existing environments after changing writes.
 
     Parameters
     ----------

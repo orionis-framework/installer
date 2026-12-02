@@ -9,7 +9,9 @@ DEFAULT_DESCRIPTION = "A modern application built with Orionis Framework."
 
 
 class Stack(StrEnum):
-    """Enumerate the application stacks available in the source catalog."""
+    """
+    Enumerate the application stacks available in the source catalog.
+    """
 
     MASTER = "master"
     BLANK = "blank"
@@ -141,7 +143,9 @@ DEFAULT_STACK = Stack.BLANK
 
 
 class Storage(StrEnum):
-    """Enumerate supported storage choices and the aggregate SDK selection."""
+    """
+    Enumerate supported storage choices and the aggregate SDK selection.
+    """
 
     LOCAL = "local"
     S3 = "s3"
@@ -151,7 +155,9 @@ class Storage(StrEnum):
 
 
 class Database(StrEnum):
-    """Enumerate supported database choices and the aggregate driver selection."""
+    """
+    Enumerate supported database choices and the aggregate driver selection.
+    """
 
     SQLITE = "sqlite"
     MYSQL = "mysql"
@@ -163,7 +169,9 @@ class Database(StrEnum):
 
 
 class State(StrEnum):
-    """Represent the observable state of each installation operation."""
+    """
+    Represent the observable state of each installation operation.
+    """
 
     PENDING = MESSAGES["state_pending"]
     RUNNING = MESSAGES["state_running"]

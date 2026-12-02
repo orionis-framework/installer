@@ -290,7 +290,9 @@ def ensure_app_key(runner: Runner, python: Path, root: Path) -> None:
 
 
 class Installer:
-    """Coordinate verified creation while preserving published application files."""
+    """
+    Coordinate verified creation while preserving published application files.
+    """
 
     def __init__(
         self,
