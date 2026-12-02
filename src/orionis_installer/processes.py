@@ -167,6 +167,7 @@ def isolated_environment(
         {
             "PYTHONNOUSERSITE": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONUTF8": "1",
             "UV_NO_PROGRESS": "1",
             "UV_COLOR": "never",
             "NO_COLOR": "1",

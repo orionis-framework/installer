@@ -140,7 +140,7 @@ def test_real_environment_matrix(
     database: Database,
     default_database: Database | None,
 ) -> None:
-    """Generate each menu combination from every real minimal environment file.
+    """Generate each menu combination from the environment shipped by each stack.
 
     Parameters
     ----------
@@ -160,8 +160,11 @@ def test_real_environment_matrix(
     shutil.copytree(skeleton_root / "config", tmp_path / "config")
     if (skeleton_root / "database").is_dir():
         (tmp_path / "database").mkdir()
-    for name in ("pyproject.toml", ".env.example", ".env.reference", ".gitignore"):
+    for name in ("pyproject.toml", ".env.reference", ".gitignore"):
         shutil.copyfile(skeleton_root / name, tmp_path / name)
+    for name in (".env.example", "env.example"):
+        if (skeleton_root / name).is_file():
+            shutil.copyfile(skeleton_root / name, tmp_path / name)
     reference = (tmp_path / ".env.reference").read_bytes()
     original_requirement = orionis_requirement(
         tomlkit.parse((tmp_path / "pyproject.toml").read_text(encoding="utf-8")),
@@ -221,7 +224,7 @@ def test_real_skeleton_structure(skeleton_root: Path) -> None:
     kinds = {
         Stack.MASTER: {"web", "api", "console", "websocket", "ai"},
         Stack.BLANK: {"web", "api", "console", "websocket", "ai"},
-        Stack.SSR: {"web", "console"},
+        Stack.SSR: {"web", "api", "console"},
         Stack.SLIM_API: {"api"},
         Stack.SLIM_MCP: {"ai"},
         Stack.SLIM_WORKER: {"console"},
@@ -257,7 +260,7 @@ def test_real_installation_and_sqlite_migrations(
     tmp_path : Path
         Disposable parent containing the new application and its SQLite database.
     skeleton_roots : dict[Stack, Path]
-        Read-only branch checkouts supplying pristine minimal environment examples.
+        Read-only branch checkouts supplying the original environment templates.
     """
     if os.environ.get("ORIONIS_REAL_SMOKE") != "1":
         pytest.skip("Set ORIONIS_REAL_SMOKE=1 to allow real uv/network installation")
@@ -312,7 +315,7 @@ def test_real_installation_and_sqlite_migrations(
                 }.issubset(tables)
                 for table in ("users", "permissions", "roles"):
                     assert database.execute(f"SELECT COUNT(*) FROM {table}").fetchone() == (0,)
-            if stack == Stack.SLIM_WORKER:
+            if literal_value(values.get("QUEUE_CONNECTION")) == "database":
                 assert {"jobs", "failed_jobs"}.issubset(tables)
     ignored = runner.run(
         [prerequisites.git, "check-ignore", "--no-index", ".env", ".venv/", "uv.lock"],
@@ -328,7 +331,6 @@ def test_real_installation_and_sqlite_migrations(
     )
     assert revision.stdout.strip() == "true"
     if all_drivers:
-        example = (skeleton_roots[stack] / ".env.example").read_bytes()
         python = project_python(plan.path)
         for storage in Storage:
             if storage == Storage.ALL:
@@ -345,7 +347,9 @@ def test_real_installation_and_sqlite_migrations(
                     default_storage=storage,
                     default_database=database,
                 )
-                (plan.path / ".env.example").write_bytes(example)
+                for name in (".env.example", "env.example"):
+                    if (skeleton_roots[stack] / name).is_file():
+                        shutil.copyfile(skeleton_roots[stack] / name, plan.path / name)
                 configure_environment(plan.path, selected)
                 assert not (plan.path / ".env.example").exists()
                 verify_configuration(probe_json(runner, python, plan.path, CONFIG_PROBE), selected)

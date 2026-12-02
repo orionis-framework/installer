@@ -233,6 +233,55 @@ def test_sqlite_rejects_nonpersistent_paths(value: str) -> None:
     assert not valid_sqlite_path(value)
 
 
+def test_reference_only_skeleton_generates_the_application_environment(tmp_path: Path) -> None:
+    """
+    Keep the full reference while applying project settings to a private copy.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Isolated root for a skeleton distributing only an environment reference.
+    """
+    reference = tmp_path / ".env.reference"
+    contents = (
+        b'# Application\r\nAPP_NAME="Orionis Application"\r\nAPP_KEY=\r\n'
+        b'APP_DEBUG=True\r\nDB_CONNECTION="sqlite"\r\nDB_DATABASE="database/local.sqlite"\r\n'
+        b'FILESYSTEM_DISK="local"\r\nQUEUE_CONNECTION="sync"\r\nSESSION_DRIVER="memory"\r\n'
+        b'MAIL_FROM_NAME="${APP_NAME}"\r\n# MAIL_PASSWORD="optional"\r\n'
+        b'QUEUE_WORKER_BACKOFF="tuple:(0.0,)"\r\n'
+    )
+    reference.write_bytes(contents)
+    configure_environment(tmp_path, InstallationPlan(name="catalog", path=tmp_path))
+
+    environment = tmp_path / ".env"
+    expected = read_env(reference) | {"APP_NAME": "catalog"}
+    assert read_env(environment) == expected
+    assert dotenv_values(environment)["MAIL_FROM_NAME"] == "catalog"
+    assert (tmp_path / "database").is_dir()
+    assert reference.read_bytes() == contents
+    assert b'# MAIL_PASSWORD="optional"\r\n' in environment.read_bytes()
+    if os.name == "posix":
+        assert environment.stat().st_mode & 0o777 == 0o600
+
+
+def test_incomplete_reference_does_not_create_an_environment(tmp_path: Path) -> None:
+    """
+    Reject a reference without the required application bindings.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Temporary project containing an incomplete reference file.
+    """
+    reference = tmp_path / ".env.reference"
+    reference.write_bytes(b"APP_NAME=template\n")
+    with pytest.raises(CompatibilityError, match="required verified key"):
+        configure_environment(tmp_path, InstallationPlan(name="catalog", path=tmp_path))
+
+    assert not (tmp_path / ".env").exists()
+    assert reference.read_bytes() == b"APP_NAME=template\n"
+
+
 @pytest.mark.parametrize("filename", [".env.example", "env.example", "both"])
 @pytest.mark.parametrize("database", list(Database))
 @pytest.mark.parametrize("storage", list(Storage))
@@ -350,8 +399,8 @@ def test_followup_credentials_preserve_groups_and_original_content(
 
     result = path.read_bytes().decode("utf-8")
     values = read_env(path)
-    assert values["DB_PASSWORD"] == secret
-    assert values[storage_key] == secret
+    assert literal_value(values["DB_PASSWORD"]) == secret
+    assert literal_value(values[storage_key]) == secret
     assert values["DB_PORT"] == "5432"
     assert values["MANUAL_VALUE"] == "${APP_NAME}"
     assert 'export DB_CONNECTION="pgsql" # selected driver\r\n' in result
@@ -363,7 +412,7 @@ def test_followup_credentials_preserve_groups_and_original_content(
     assert result.index(storage_key + "=") < result.index("# Logs")
     assert multiline in result
     assert result.startswith("# Local settings\r\nAPP_NAME=demo\r\nAPP_KEY=\r\n\r\n")
-    assert result.count("\n") == result.count("\r\n") + 2 * secret.count("\n")
+    assert result.count("\n") == result.count("\r\n")
 
 
 @pytest.mark.parametrize(
@@ -746,11 +795,11 @@ def test_template_quote_normalization_preserves_each_line_ending(
     assert _normalize_environment_quotes(normalized) == normalized
 
 
-def test_literal_credentials_are_direct_without_expanding_during_write(
+def test_user_credentials_remain_literal_when_dotenv_expands_template_values(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Write direct credentials without expanding references in the installer.
+    """Preserve user credentials through dotenv interpolation and Orionis decoding.
 
     Parameters
     ----------
@@ -760,22 +809,40 @@ def test_literal_credentials_are_direct_without_expanding_during_write(
         Scoped process environment distinguishing raw text from dotenv interpolation.
     """
     path = tmp_path / ".env"
-    path.write_text("", encoding="utf-8")
+    path.write_text('MAIL_FROM_NAME="${APP_NAME}"\n', encoding="utf-8")
     monkeypatch.setenv("APP_NAME", "expanded-by-dotenv")
     monkeypatch.delenv("DB_PASSWORD", raising=False)
     secret = 'it\'s "quoted" ${APP_NAME} \\ # literal'
 
     set_literal_env(path, "DB_PASSWORD", secret)
 
-    assert path.read_text(encoding="utf-8").startswith("DB_PASSWORD=\"it's ")
-    assert read_env(path)["DB_PASSWORD"] == secret
-    assert dotenv_values(path)["DB_PASSWORD"] == secret.replace("${APP_NAME}", "expanded-by-dotenv")
+    loaded = dotenv_values(path)
+    assert loaded["MAIL_FROM_NAME"] == "expanded-by-dotenv"
+    assert loaded["DB_PASSWORD"] == read_env(path)["DB_PASSWORD"]
+    assert literal_value(loaded["DB_PASSWORD"]) == secret
     assert "DB_PASSWORD" not in os.environ
 
 
 @pytest.mark.parametrize(
     "value",
-    ["123", "3.14", "false", "null", "[1, 2]", "base64:c2VjcmV0", "str:secret"],
+    [
+        "",
+        "123",
+        "3.14",
+        "false",
+        "null",
+        "[1, 2]",
+        "base64:c2VjcmV0",
+        "str:secret",
+        "int:42",
+        "BOOL:false",
+        "float:invalid",
+        "list:[1]",
+        "tuple:(1,)",
+        "set:{1}",
+        "DiCt :{}",
+        "path:dir/file",
+    ],
 )
 def test_literal_credentials_preserve_string_types(tmp_path: Path, value: str) -> None:
     """Use a readable string marker only when Orionis would interpret literal text.
@@ -794,6 +861,26 @@ def test_literal_credentials_preserve_string_types(tmp_path: Path, value: str) -
 
     assert path.read_text(encoding="utf-8") == f'DB_PASSWORD="str:{value}"\n'
     assert literal_value(read_env(path)["DB_PASSWORD"]) == value
+
+
+@pytest.mark.parametrize("value", ["  INT:42", " false ", " 12", "   "])
+def test_literal_credentials_keep_significant_leading_space(tmp_path: Path, value: str) -> None:
+    """
+    Preserve leading whitespace in credentials that Orionis would cast.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory containing a disposable dotenv file.
+    value : str
+        Synthetic credential whose first characters must survive decoding.
+    """
+    path = tmp_path / ".env"
+    path.touch()
+    set_literal_env(path, "DB_PASSWORD", value)
+    stored = dotenv_values(path)["DB_PASSWORD"]
+    assert stored is not None and stored.startswith("base64:")
+    assert literal_value(stored) == value
 
 
 @pytest.mark.parametrize(

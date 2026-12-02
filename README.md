@@ -24,9 +24,27 @@ uvx --python 3.14 --from orionis-installer orionis new blog
 Choose a stack, enter the project details, select your drivers and confirm the
 installation. The defaults are **Blank**, local storage and SQLite.
 
-The installer configures `.env`, generates `APP_KEY` and installs dependencies
-in a project-local `.venv` with `uv.lock`. At the end, you can initialize Git
-and run database migrations.
+The installer creates `.env` from the selected skeleton's `.env.reference` and
+keeps the reference intact. Older skeletons can supply a minimal `.env.example`
+or `env.example`. The application generates its own `APP_KEY`. Its Python and
+dependencies live in the new project's `.venv`, with versions recorded in
+`uv.lock`. At the end, you can initialize Git and run database migrations.
+
+Choose a new destination outside an existing `[tool.uv.workspace]`. The
+installer creates an independent lockfile and environment for each application.
+The name you select becomes `APP_NAME`. If a dependency already uses that name
+(for example, `httpx`), the installer appends `-app` to the distribution name
+in `pyproject.toml` until it is available.
+
+From the new project directory, check the environment and run its sample tests:
+
+```bash
+uv run --locked python -c "import sys; from pathlib import Path; print(sys.version.split()[0]); print(Path(sys.prefix) == (Path.cwd() / '.venv').resolve())"
+uv run --locked python -B reactor test
+```
+
+Expect Python 3.14.x, `True`, and two passing tests on the current official
+skeletons. Keep `.env` private and commit `uv.lock` with your application.
 
 ## Stacks
 
@@ -83,7 +101,9 @@ Apply pending application migrations:
 uv run python -B reactor migrate
 ```
 
-For Slim Worker, prepare the queue if migrations were skipped, then start the worker:
+Slim Worker starts with `QUEUE_CONNECTION=sync`, so jobs execute in the
+dispatching process. To use a separate worker with the local SQLite database,
+set `QUEUE_CONNECTION=database` in the project's `.env`, then run:
 
 ```bash
 uv run python -B reactor queue:migrate

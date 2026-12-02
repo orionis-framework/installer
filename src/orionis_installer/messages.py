@@ -26,9 +26,7 @@ MESSAGES: dict[str, str] = {
     "app_key_changed": "Bootstrap changed an existing APP_KEY; review the project.",
     "phase_clone": "Cloning {stack} from {repository}@{branch} into staging...",
     "phase_configuration": "Skeleton validated. Configuring the application and extras...",
-    "phase_sync": (
-        "Project published. Synchronizing dependencies with uv at the final destination..."
-    ),
+    "phase_sync": "Locking and installing dependencies in the project's virtual environment...",
     "phase_verification": (
         "Synchronization finished. Verifying Python, Orionis, and effective configuration..."
     ),
@@ -71,7 +69,9 @@ MESSAGES: dict[str, str] = {
     "environment_example_ambiguous": (
         ".env.example and env.example differ; the contract is ambiguous."
     ),
-    "environment_example_missing": "The skeleton has neither .env.example nor env.example.",
+    "environment_example_missing": (
+        "The skeleton must provide .env.reference, .env.example, or env.example."
+    ),
     "skeleton_configuration_unreadable": "The skeleton configuration cannot be inspected.",
     "skeleton_selection_unsupported": "The skeleton cannot represent the selection '{active}'.",
     "environment_base64_invalid": "A base64 value in .env is invalid.",

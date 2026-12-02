@@ -9,13 +9,38 @@ from orionis_installer.configuration import literal_value, read_env
 from orionis_installer.installer import project_python
 from orionis_installer.messages import MESSAGES
 from orionis_installer.models import STACKS, Stack
-from orionis_installer.prerequisites import check_prerequisites
+from orionis_installer.prerequisites import Prerequisites, check_prerequisites
 from orionis_installer.processes import Runner, resolve_executable
+
+
+APPLICATION_PROBE = """import asyncio, json, sys
+from importlib.metadata import version
+from bootstrap.app import app
+from faker import Faker
+from orionis.encrypter.contracts.encrypter import IEncrypter
+import orionis
+
+async def check():
+    await app.boot()
+    try:
+        assert Faker().name()
+        crypt = await app.make(IEncrypter)
+        assert crypt.decrypt(crypt.encrypt("installer-check")) == "installer-check"
+        assert app.config("database.default") == "sqlite"
+        assert app.config("filesystems.default") == "local"
+        return app.config("app.name")
+    finally:
+        await app.aclose()
+
+name = asyncio.run(check())
+print(json.dumps({"python": sys.version.split()[0], "orionis": version("orionis"),
+                  "name": name, "prefix": sys.prefix, "package": orionis.__file__}))
+"""
 
 
 def main() -> None:
     """
-    Verify wheel isolation and create a disposable application through uvx.
+    Verify wheel isolation and create every official stack through uvx.
 
     Returns
     -------
@@ -71,54 +96,94 @@ def main() -> None:
             [uvx, "--python", "3.14", "--from", wheel, "orionis", "--version"], cwd=root
         )
         assert f"orionis-installer {__version__}" in version.stdout
-        project = root / "application with spaces ñ &"
-        response = runner.run(
-            [
-                uvx,
-                "--python",
-                "3.14",
-                "--from",
-                wheel,
-                "orionis",
-                "new",
-                "wheel-smoke",
-                "--stack",
-                Stack.SSR.value,
-                "--path",
-                project,
-                "--no-interaction",
-                "--no-color",
-                "--git",
-                "--migrate",
-            ],
-            cwd=root,
-            timeout=900,
-            check=False,
-        )
-        assert response.returncode == 0, "Requested schema migrations must complete successfully."
-        assert (project / ".git").is_dir() and (project / "uv.lock").is_file()  # NOSONAR
-        application_environment = read_env(project / ".env")
-        assert application_environment["APP_KEY"]
-        assert not (project / ".env.example").exists()
-        assert not (project / "env.example").exists()
-        assert (project / ".env.reference").is_file()
-        assert not (project / ".orionis-install.json").exists()
-        source = STACKS[Stack.SSR]
-        clone_message = MESSAGES["phase_clone"].format(
-            stack=source.label, repository=source.repository, branch=source.branch
-        )
-        assert "".join(clone_message.split()) in "".join(response.stdout.split())
-        database = project / Path(literal_value(application_environment["DB_DATABASE"]))
+        keys = set()
+        for stack in Stack:
+            with tempfile.TemporaryDirectory(dir=root) as directory:
+                key = verify_application(Path(directory), stack, wheel, uvx, prerequisites, runner)
+                assert key not in keys, "Each fresh application must generate its own key."
+                keys.add(key)
+
+
+def verify_application(
+    root: Path, stack: Stack, wheel: Path, uvx: Path, prerequisites: Prerequisites, runner: Runner
+) -> str:
+    """
+    Create one stack from the wheel and exercise its project-local runtime.
+
+    Parameters
+    ----------
+    root : Path
+        Disposable parent directory.
+    stack : Stack
+        Official skeleton to install.
+    wheel : Path
+        Built installer distribution.
+    uvx : Path
+        uv tool launcher.
+    prerequisites : Prerequisites
+        Resolved Git and uv executables.
+    runner : Runner
+        Isolated subprocess runner.
+
+    Returns
+    -------
+    str
+        Generated application key used only to check uniqueness within this run.
+    """
+    name = f"wheel-{stack.value.replace('_', '-')}"
+    project = root / f"{name} with spaces ñ &"
+    response = runner.run(
+        [
+            uvx,
+            "--python",
+            "3.14",
+            "--from",
+            wheel,
+            "orionis",
+            "new",
+            name,
+            "--stack",
+            stack.value,
+            "--path",
+            project,
+            "--no-interaction",
+            "--no-color",
+            "--git",
+            "--migrate",
+        ],
+        cwd=root,
+        timeout=900,
+        check=False,
+    )
+    assert response.returncode == 0, f"{stack.value}: {response.stdout} {response.stderr}"
+    assert (project / ".git").is_dir() and (project / "uv.lock").is_file()  # NOSONAR
+    application_environment = read_env(project / ".env")
+    key = application_environment["APP_KEY"]
+    assert key and key not in response.stdout and key not in response.stderr
+    assert application_environment["APP_NAME"] == name
+    assert application_environment["DB_CONNECTION"] == "sqlite"
+    assert application_environment["FILESYSTEM_DISK"] == "local"
+    assert not (project / ".env.example").exists()
+    assert not (project / "env.example").exists()
+    assert (project / ".env.reference").is_file()
+    assert not (project / ".orionis-install.json").exists()
+    source = STACKS[stack]
+    clone_message = MESSAGES["phase_clone"].format(
+        stack=source.label, repository=source.repository, branch=source.branch
+    )
+    assert "".join(clone_message.split()) in "".join(response.stdout.split())
+    database = project / Path(literal_value(application_environment["DB_DATABASE"]))
+    if stack in (Stack.MASTER, Stack.SSR):
         assert database.is_relative_to(project) and database.is_file()
         with closing(sqlite3.connect(database)) as connection:
             tables = {
-                name
-                for (name,) in connection.execute(
+                table
+                for (table,) in connection.execute(
                     "SELECT name FROM sqlite_master WHERE type = 'table'"
                 )
             }
-            applied = connection.execute("SELECT COUNT(*) FROM migrations").fetchone()[0]
-            users = connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            assert connection.execute("SELECT COUNT(*) FROM users").fetchone() == (0,)
+            assert connection.execute("SELECT COUNT(*) FROM migrations").fetchone()[0] >= 1
         assert {
             "migrations",
             "users",
@@ -127,31 +192,27 @@ def main() -> None:
             "personal_access_tokens",
             "password_reset_tokens",
         } <= tables
-        assert applied == 1 and users == 0
-        child = runner.run(
-            [
-                project_python(project),
-                "-B",
-                "-c",
-                "import json,sys,importlib.metadata as m; "
-                "from faker import Faker; assert Faker().name(); "
-                "print(json.dumps({'python':sys.version.split()[0],'orionis':m.version('orionis')}))",
-            ],
-            cwd=project,
-        )
-        runtime = json.loads(child.stdout)
-        ignored = runner.run(
-            [prerequisites.git, "check-ignore", "--no-index", ".env", ".venv/", "uv.lock"],
-            cwd=project,
-        ).stdout.splitlines()
-        assert ".env" in ignored and ".venv/" in ignored and "uv.lock" not in ignored
-        print(
-            f"Real uvx wheel: Python {runtime['python']}, Orionis {runtime['orionis']}; "
-            "SSR branch, no installer metadata file, factories, final venv, Git init, "
-            "secret ignores and schema migrations "
-            "without seeded users verified.",
-            flush=True,
-        )
+
+    python = project_python(project)
+    child = runner.run([python, "-B", "-c", APPLICATION_PROBE], cwd=project)
+    runtime = json.loads(child.stdout.splitlines()[-1])
+    assert runtime["name"] == name
+    assert Path(runtime["prefix"]) == project / ".venv"
+    assert Path(runtime["package"]).is_relative_to(project / ".venv")
+    assert runtime["python"].startswith("3.14.")
+    runner.run([prerequisites.uv, "lock", "--check"], cwd=project)
+    runner.run([python, "-B", "reactor", "test"], cwd=project)
+    ignored = runner.run(
+        [prerequisites.git, "check-ignore", "--no-index", ".env", ".venv/", "uv.lock"],
+        cwd=project,
+    ).stdout.splitlines()
+    assert ".env" in ignored and ".venv/" in ignored and "uv.lock" not in ignored
+    print(
+        f"{stack.value}: Python {runtime['python']}, Orionis {runtime['orionis']}; "
+        "local venv, dotenv, working key, lockfile, migrations and Reactor tests verified.",
+        flush=True,
+    )
+    return key
 
 
 if __name__ == "__main__":

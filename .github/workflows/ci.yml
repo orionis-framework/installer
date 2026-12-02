@@ -116,3 +116,7 @@ jobs:
 
       - name: Build distribution
         run: uv build --no-sources
+
+      - name: Verify the wheel against every official stack
+        if: runner.os != 'macOS' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/'))
+        run: uv run --no-sync python -B scripts/verify_distribution.py

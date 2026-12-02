@@ -4,6 +4,7 @@ import io
 import os
 import re
 import tempfile
+import tomllib
 from pathlib import Path, PureWindowsPath
 import tomlkit
 from dotenv import dotenv_values
@@ -61,7 +62,11 @@ def orionis_requirement(document: tomlkit.TOMLDocument) -> Requirement:
 
 
 def configure_pyproject(  # NOSONAR
-    root: Path, plan: InstallationPlan, *, python_version: str = "3.14.0"
+    root: Path,
+    plan: InstallationPlan,
+    *,
+    python_version: str = "3.14.0",
+    distribution_name: str | None = None,
 ) -> Requirement:
     """Apply application metadata and extras while preserving template constraints.
 
@@ -73,6 +78,8 @@ def configure_pyproject(  # NOSONAR
         Validated application metadata and driver selections.
     python_version : str, optional
         Selected interpreter version used to evaluate constraints and markers.
+    distribution_name : str or None, optional
+        Virtual project identity used while discovering dependency names.
 
     Returns
     -------
@@ -98,7 +105,7 @@ def configure_pyproject(  # NOSONAR
         requirement.extras |= set(plan.extras)
         project = document["project"]
         original_authors = list(project.get("authors", []))
-        project["name"] = plan.name
+        project["name"] = distribution_name or plan.name
         project["description"] = plan.description
         author = {}
         if plan.author_name:
@@ -144,24 +151,51 @@ def configure_pyproject(  # NOSONAR
     return requirement
 
 
-def environment_example(root: Path) -> Path:
+def set_distribution_name(root: Path, name: str) -> None:
     """
-    Select an unambiguous environment example from the template.
+    Apply the requested distribution name unless a locked dependency owns it.
 
     Parameters
     ----------
     root : Path
-        Template directory containing an environment example.
+        Owned staging directory containing the independently resolved uv lock.
+    name : str
+        Application name to retain whenever available. Append ``-app`` until
+        the identity is free when the application would shadow a dependency.
+    """
+    with (root / "uv.lock").open("rb") as stream:
+        lock = tomllib.load(stream)
+    dependencies = {
+        canonicalize_name(package["name"])
+        for package in lock["package"]
+        if package["source"] != {"virtual": "."}
+    }
+    while canonicalize_name(name) in dependencies:
+        name += "-app"
+    path = root / "pyproject.toml"
+    manifest = tomlkit.parse(path.read_text(encoding="utf-8"))
+    manifest["project"]["name"] = name
+    path.write_text(tomlkit.dumps(manifest), encoding="utf-8")
+
+
+def environment_example(root: Path) -> Path:
+    """
+    Select the skeleton's environment template for the new application.
+
+    Parameters
+    ----------
+    root : Path
+        Directory containing the skeleton's environment files.
 
     Returns
     -------
     Path
-        Preferred dot-prefixed example or the supported legacy filename.
+        Minimal example when supplied, otherwise the full environment reference.
 
     Raises
     ------
     CompatibilityError
-        If neither example exists or both examples have different contents.
+        If all three files are missing or the two minimal examples differ.
     """
     preferred, legacy = root / ".env.example", root / "env.example"
     if preferred.is_file():
@@ -170,6 +204,9 @@ def environment_example(root: Path) -> Path:
         return preferred
     if legacy.is_file():
         return legacy
+    reference = root / ".env.reference"
+    if reference.is_file():
+        return reference
     raise CompatibilityError(MESSAGES["environment_example_missing"])
 
 
@@ -249,6 +286,18 @@ _ENV_GROUPS = (
     "TESTING",
 )
 _STORAGE_PREFIXES = {"FILESYSTEM", "LOCAL", "PUBLIC", "S3", "AWS", "AZURE", "GCS"}
+_ORIONIS_TYPE_PREFIXES = {
+    "base64",
+    "bool",
+    "dict",
+    "float",
+    "int",
+    "list",
+    "path",
+    "set",
+    "str",
+    "tuple",
+}
 
 
 def _environment_group(key: str) -> str:
@@ -552,7 +601,7 @@ def _set_env_key(path: Path, key: str, value: str, *, quote_mode: str = "always"
 
 def set_literal_env(path: Path, key: str, value: str) -> None:
     """
-    Write readable dotenv text without Base64 or unintended Orionis type coercion.
+    Store user input as literal text through dotenv interpolation and Orionis parsing.
 
     Parameters
     ----------
@@ -561,9 +610,10 @@ def set_literal_env(path: Path, key: str, value: str) -> None:
     key : str
         Environment key receiving the quoted text.
     value : str
-        Text to store directly; references retain standard dotenv interpolation.
+        Text that must reach the application exactly as entered.
     """
-    _set_env_key(path, key, _literal_text(value))
+    literal = _base64_literal(value) if "${" in value else _literal_text(value)
+    _set_env_key(path, key, literal)
 
 
 def read_env(path: Path) -> dict[str, str | None]:
@@ -665,6 +715,11 @@ def _prepare_sqlite_database(root: Path, database: str) -> None:
     (root / database).parent.mkdir(parents=True, exist_ok=True)
 
 
+def _base64_literal(value: str) -> str:
+    """Encode a UTF-8 string using Orionis' Base64 type prefix."""
+    return "base64:" + base64.b64encode(value.encode("utf-8")).decode("ascii")
+
+
 def _literal_text(value: str) -> str:
     """Keep text readable while preventing Orionis from coercing its string type.
 
@@ -676,9 +731,13 @@ def _literal_text(value: str) -> str:
     Returns
     -------
     str
-        Plain text, with ``str:`` only for values Orionis would otherwise interpret.
+        Text protected from implicit parsing when needed. If the string prefix
+        would strip significant leading whitespace, use a Base64 literal instead.
     """
-    if value.startswith(("base64:", "str:")) or value.lower() in {
+    prefix, separator, _ = value.partition(":")
+    typed = separator and prefix.strip().lower() in _ORIONIS_TYPE_PREFIXES
+    if not typed and value.strip().lower() not in {
+        "",
         "true",
         "false",
         "none",
@@ -686,11 +745,12 @@ def _literal_text(value: str) -> str:
         "nan",
         "nil",
     }:
-        return "str:" + value
-    try:
-        ast.literal_eval(value)
-    except ValueError, SyntaxError:
-        return value
+        try:
+            ast.literal_eval(value)
+        except ValueError, SyntaxError:
+            return value
+    if value[:1].isspace():
+        return _base64_literal(value)
     return "str:" + value
 
 
@@ -700,7 +760,7 @@ def configure_environment(root: Path, plan: InstallationPlan) -> None:  # NOSONA
     Parameters
     ----------
     root : Path
-        Staging directory containing configuration and an environment example.
+        Staging directory containing configuration and an environment template.
     plan : InstallationPlan
         Application name and effective storage and database selections.
 

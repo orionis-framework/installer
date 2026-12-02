@@ -3,6 +3,7 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 from packaging.markers import default_environment
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -12,6 +13,7 @@ from orionis_installer.configuration import (
     configure_pyproject,
     ensure_gitignore,
     read_env,
+    set_distribution_name,
     set_env_value,
 )
 from orionis_installer.exceptions import Cancelled, CompatibilityError, InstallerError
@@ -362,16 +364,28 @@ class Installer:
                 )
                 self._step(MESSAGES["phase_configuration"])
                 requirement = configure_pyproject(
-                    staging, self.plan, python_version=self.prerequisites.python_version
+                    staging,
+                    self.plan,
+                    python_version=self.prerequisites.python_version,
+                    distribution_name=f"orionis-staging-{uuid4().hex}",
                 )
                 configure_environment(staging, self.plan)
                 ensure_gitignore(staging)
+                self._step(MESSAGES["phase_sync"])
+                lock_command = (
+                    self.prerequisites.uv,
+                    "lock",
+                    "--python",
+                    self.prerequisites.python,
+                )
+                self.runner.run(lock_command, cwd=staging, timeout=900)
+                set_distribution_name(staging, self.plan.name)
+                self.runner.run(lock_command, cwd=staging, timeout=900)
                 publish(
                     staging, self.plan.path, on_created=lambda: setattr(result, "published", True)
                 )
-            self._step(MESSAGES["phase_sync"])
             self.runner.run(
-                [self.prerequisites.uv, "sync", "--python", "3.14"],
+                [self.prerequisites.uv, "sync", "--locked", "--python", self.prerequisites.python],
                 cwd=self.plan.path,
                 timeout=900,
             )

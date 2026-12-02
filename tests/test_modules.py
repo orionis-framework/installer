@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -20,6 +21,7 @@ from prompt_toolkit.output import DummyOutput
 from typer.testing import CliRunner
 from orionis_installer import __version__
 from orionis_installer.cli import app
+from orionis_installer.configuration import set_distribution_name
 from orionis_installer.exceptions import CompatibilityError, ProcessError, ValidationError
 from orionis_installer.installer import CONFIG_PROBE, METADATA_PROBE
 from orionis_installer.models import (
@@ -53,7 +55,7 @@ from orionis_installer.ui.output import (
 )
 from orionis_installer.ui.prompts import InputValidator, Prompts, selector_text
 from orionis_installer.ui.theme import terminal_text
-from orionis_installer.validation import validate_email, validate_name
+from orionis_installer.validation import validate_destination, validate_email, validate_name
 
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "orionis_installer"
 MODULES = sorted(SOURCE.rglob("*.py"))
@@ -101,6 +103,8 @@ def test_runner_success_failure_and_timeout(tmp_path: Path) -> None:
     python = Path(sys.executable)
     result = runner.run([python, "-I", "-c", "print('ready')"], cwd=tmp_path)
     assert result.stdout.strip() == "ready"
+    outcome = runner.run([python, "-c", "print(chr(0x2705))"], cwd=tmp_path)
+    assert outcome.stdout.strip() == "✅"
     with pytest.raises(ProcessError):
         runner.run([python, "-I", "-c", "raise SystemExit(7)"], cwd=tmp_path)
     with pytest.raises(ProcessError):
@@ -142,6 +146,42 @@ def test_staging_reserves_and_cleans_owned_directory(tmp_path: Path) -> None:
     assert not staging.exists()
     assert not destination.exists()
     assert not list(tmp_path.iterdir())
+
+
+def test_workspace_destination_preserves_parent(tmp_path: Path) -> None:
+    """Reject a workspace member before writing to the parent's environment or lock."""
+    manifest = tmp_path / "pyproject.toml"
+    manifest.write_text('[tool.uv.workspace]\nmembers = ["apps/*"]\n', encoding="utf-8")
+    lock = tmp_path / "uv.lock"
+    lock.write_bytes(b"existing workspace lock")
+    parent_environment = tmp_path / ".venv"
+    parent_environment.mkdir()
+    destination = tmp_path / "apps" / "new application"
+    destination.parent.mkdir()
+    with pytest.raises(ValidationError, match="workspace"):
+        validate_destination(destination)
+    assert not destination.exists()
+    assert lock.read_bytes() == b"existing workspace lock"
+    assert not list(parent_environment.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("Store", "Store"), ("Orionis", "Orionis-app"), ("HTTPX", "HTTPX-app-app")],
+)
+def test_distribution_name_avoids_locked_dependencies(
+    tmp_path: Path, name: str, expected: str
+) -> None:
+    """Keep ordinary names and avoid all normalized transitive distribution names."""
+    manifest = tmp_path / "pyproject.toml"
+    manifest.write_text('[project]\nname="temporary"\n', encoding="utf-8")
+    lock = '[[package]]\nname = "temporary"\nsource = {virtual = "."}\n' + "".join(
+        f'[[package]]\nname = "{dependency}"\nsource = {{registry = "https://pypi.org/simple"}}\n'
+        for dependency in ("orionis", "httpx", "httpx_app")
+    )
+    (tmp_path / "uv.lock").write_text(lock, encoding="utf-8")
+    set_distribution_name(tmp_path, name)
+    assert tomllib.loads(manifest.read_text(encoding="utf-8"))["project"]["name"] == expected
 
 
 @pytest.fixture
@@ -604,17 +644,17 @@ def test_public_constants_and_validation() -> None:
             validate_name(name)
 
 
-@pytest.mark.parametrize("failure", [False, True])
+@pytest.mark.parametrize("failure", [None, "lock", "sync"])
 @pytest.mark.parametrize("stack", [None, *(stack.value for stack in Stack)])
-def test_offline_cli_installation(tmp_path: Path, failure: bool, stack: str | None) -> None:
+def test_offline_cli_installation(tmp_path: Path, failure: str | None, stack: str | None) -> None:
     """Exercise CLI publication and recovery using controlled tool responses.
 
     Parameters
     ----------
     tmp_path : Path
         Parent containing the application's exclusively owned destination.
-    failure : bool
-        Fail synchronization after publication to verify recovery behavior.
+    failure : str or None
+        Stage to interrupt before or after publication to verify recovery behavior.
     stack : str or None
         Stack selected explicitly, or None to retain the default.
     """
@@ -692,8 +732,14 @@ def test_offline_cli_installation(tmp_path: Path, failure: bool, stack: str | No
             output = f"refs/heads/{source.branch}"
         elif argv[1] == "rev-parse":
             output = "a" * 40
+        elif argv[1] == "lock":
+            assert tuple(argv[2:]) == ("--python", prerequisites.python)
+            if failure == "lock":
+                raise ProcessError("Controlled lock failure")
+            (cwd / "uv.lock").write_text("package = []\n", encoding="utf-8")
         elif argv[1] == "sync":
-            if failure:
+            assert argv[2:] == ["--locked", "--python", prerequisites.python]
+            if failure == "sync":
                 raise ProcessError("Controlled sync failure")
             scripts = cwd / ".venv" / ("Scripts" if os.name == "nt" else "bin")
             scripts.mkdir(parents=True)
@@ -751,12 +797,17 @@ def test_offline_cli_installation(tmp_path: Path, failure: bool, stack: str | No
     assert response.exit_code == (1 if failure else 0), response.output
     assert source.label in response.output
     assert source.branch in response.output
+    assert not list(tmp_path.glob(".*.orionis-*"))
+    if failure == "lock":
+        assert not destination.exists()
+        return
+    manifest = tomllib.loads((destination / "pyproject.toml").read_text(encoding="utf-8"))
+    assert manifest["project"]["name"] == "offline-example"
     assert (destination / ".env").is_file()
     assert not (destination / ".env.example").exists()
     assert (destination / ".env.reference").read_text(encoding="utf-8") == (
         "# All available environment settings\nAPP_NAME=Reference\n"
     )
-    assert not list(tmp_path.glob(".*.orionis-*"))
     if failure:
         assert response.output.count("preserved") > 0
     else:
