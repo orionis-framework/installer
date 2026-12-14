@@ -805,6 +805,7 @@ def test_offline_cli_installation(tmp_path: Path, failure: str | None, stack: st
                     "storage": "local",
                     "storage_driver": "local",
                     "name": "offline-example",
+                    "queue": "sync",
                 }
             )
         elif argv[-1] == "key:generate":

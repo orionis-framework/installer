@@ -42,12 +42,16 @@ if Path('config/filesystems.py').is_file():
     from config.filesystems import BootstrapFilesystems
 else:
     from orionis.foundation.config.filesystems import Filesystems as BootstrapFilesystems
+if Path('config/queue.py').is_file():
+    from config.queue import BootstrapQueue
+else:
+    from orionis.foundation.config.queue import Queue as BootstrapQueue
 from orionis.environment import Env
 d=BootstrapDatabase();s=BootstrapFilesystems()
 db=str(d.default);disk=str(s.default)
 c=getattr(d.connections,db);f=getattr(s.disks,disk)
 print(json.dumps({'database':db,'driver':str(c.driver),'storage':disk,
- 'storage_driver':str(f.driver),'name':Env.get('APP_NAME')}))
+ 'storage_driver':str(f.driver),'name':Env.get('APP_NAME'),'queue':str(BootstrapQueue().default)}))
 """
 
 
@@ -397,9 +401,9 @@ class Installer:
             verify_metadata(data, self.plan, requirement)
             if not (self.plan.path / "uv.lock").is_file():
                 raise CompatibilityError(MESSAGES["project_lock_missing"])
-            verify_configuration(
-                probe_json(self.runner, python, self.plan.path, CONFIG_PROBE), self.plan
-            )
+            configuration = probe_json(self.runner, python, self.plan.path, CONFIG_PROBE)
+            verify_configuration(configuration, self.plan)
+            result.queue_connection = configuration["queue"]
             ensure_app_key(self.runner, python, self.plan.path)
             result.python_version, result.framework_version = data["python"], data["version"]
             if self.plan.active_storage != Storage.LOCAL:

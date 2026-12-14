@@ -37,7 +37,7 @@ MESSAGES = {
     "next_hint": "Run these commands from your terminal, then use your preferred editor.",
     "migration_pending": ("Migrations pending. Review the database connection, then run:"),
     "worker_hint": "Run the scheduler in a separate terminal when the application needs it:",
-    "blank_hint": "Explore Reactor commands and add your application's first feature:",
+    "blank_hint": "List the commands registered by your application.",
     "mcp_hint": "Connect the Orionis MCP Inspector to http://127.0.0.1:8000/mcp:",
     "mcp_inspector": "https://inspector.orionis-framework.com/",
     "recovery_hint": "Complete dependency installation and ensure an application key exists:",

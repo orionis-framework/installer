@@ -641,7 +641,7 @@ class Output:
         if result.creation != State.COMPLETED:
             self.message(MESSAGES["recovery_hint"])
             self._command("uv sync --python 3.14")
-            self._command("uv run python -B reactor key:generate")
+            self._command("uv run orionis key:generate")
             return
         if result.migrations != State.COMPLETED:
             commands = migration_commands(result)
@@ -649,19 +649,19 @@ class Output:
                 self.console.print()
                 self.warning(MESSAGES["migration_pending"])
                 for command in commands:
-                    self._command("uv run python -B reactor " + command)
+                    self._command("uv run orionis " + command)
                 self.console.print()
         stack = result.plan.stack.value
         if stack == "slim_worker":
-            self._command("uv run python -B reactor queue:work")
+            self._command("uv run orionis queue:work")
             self.console.print()
             self.message(MESSAGES["worker_hint"])
-            self._command("uv run python -B reactor schedule:work")
+            self._command("uv run orionis schedule:work")
         elif stack == "blank":
             self.message(MESSAGES["blank_hint"])
-            self._command("uv run python -B reactor list")
+            self._command("uv run orionis list")
         else:
-            self._command("uv run python -B reactor serve")
+            self._command("uv run orionis serve")
         if stack == "slim_mcp":
             self.console.print()
             self.message(MESSAGES["mcp_hint"])

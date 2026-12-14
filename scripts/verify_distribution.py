@@ -204,7 +204,9 @@ def verify_application(
     assert Path(runtime["package"]).is_relative_to(project / ".venv")
     assert runtime["python"].startswith("3.14.")
     runner.run([prerequisites.uv, "lock", "--check"], cwd=project)
-    runner.run([python, "-B", "reactor", "test"], cwd=project)
+    for command in ([prerequisites.uv, "run", "orionis"], [python, "reactor"]):
+        tests = runner.run([*command, "tests"], cwd=project)
+        assert "PASSED" in tests.stdout, f"{stack.value}: {command[-1]} ran no sample tests"
     ignored = runner.run(
         [prerequisites.git, "check-ignore", "--no-index", ".env", ".venv/", "uv.lock"],
         cwd=project,
@@ -212,7 +214,7 @@ def verify_application(
     assert ".env" in ignored and ".venv/" in ignored and "uv.lock" not in ignored
     print(
         f"{stack.value}: Python {runtime['python']}, Orionis {runtime['orionis']}; "
-        "local venv, dotenv, working key, lockfile, migrations and Reactor tests verified.",
+        "verified venv, dotenv, key, lockfile, migrations and tests via both app entry points.",
         flush=True,
     )
     return key

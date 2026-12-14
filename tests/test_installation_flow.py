@@ -53,12 +53,13 @@ def test_stack_migrations_do_not_execute_seeders(tmp_path: Path, stack: Stack) -
     """
     queue = "database" if stack == Stack.SLIM_WORKER else "sync"
     (tmp_path / ".env").write_text(
-        f"DB_CONNECTION=sqlite\nDB_DATABASE=database/database.sqlite\nQUEUE_CONNECTION={queue}\n",
+        "DB_CONNECTION=sqlite\nDB_DATABASE=database/database.sqlite\n",
         encoding="utf-8",
     )
     result = InstallationResult(
         InstallationPlan(name="example", path=tmp_path, stack=stack),
         creation=State.COMPLETED,
+        queue_connection=queue,
     )
     prerequisites = Prerequisites(
         tmp_path / "uv",
@@ -120,6 +121,26 @@ def test_selected_database_services_receive_their_migrations(
     (tmp_path / ".env").write_text(f"{key}='str:database'\n", encoding="utf-8")
     result = InstallationResult(InstallationPlan(name="example", path=tmp_path))
     assert migration_commands(result) == ("migrate", command)
+
+
+@pytest.mark.parametrize("connection", ["sync", "redis"])
+def test_worker_queue_override_skips_database_migration(tmp_path: Path, connection: str) -> None:
+    """
+    Skip queue table creation when a worker selects a different backend.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Disposable worker application directory.
+    connection : str
+        Queue connection selected in the project environment.
+    """
+    (tmp_path / ".env").write_text(f"QUEUE_CONNECTION={connection}\n", encoding="utf-8")
+    result = InstallationResult(
+        InstallationPlan(name="worker", path=tmp_path, stack=Stack.SLIM_WORKER),
+        queue_connection="database",
+    )
+    assert migration_commands(result) == ("migrate",)
 
 
 def test_realtime_application_migrations_are_included_when_added(tmp_path: Path) -> None:

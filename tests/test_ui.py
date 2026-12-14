@@ -219,9 +219,10 @@ def test_worker_guidance_prepares_queue_before_consuming(tmp_path: Path) -> None
     stream = io.StringIO()
     UI(file=stream, width=80).final(result)
     output = stream.getvalue()
-    assert output.index("reactor queue:migrate") < output.index("reactor queue:work")
-    assert "reactor schedule:work" in output
-    assert "reactor serve" not in output
+    assert output.index("uv run orionis queue:migrate") < output.index("uv run orionis queue:work")
+    assert "uv run orionis schedule:work" in output
+    assert "uv run orionis serve" not in output
+    assert "reactor" not in output
     assert "never-print-this" not in output
     assert "Visual Studio Code" not in output
 
@@ -249,7 +250,7 @@ def test_service_guidance_matches_the_installed_stack(tmp_path: Path, stack: Sta
     stream = io.StringIO()
     UI(file=stream, width=80).final(result)
     output = stream.getvalue()
-    assert "reactor serve" in output
+    assert "uv run orionis serve" in output
     assert "Migrations pending" not in output
     if stack == Stack.SLIM_MCP:
         assert "https://inspector.orionis-framework.com/" in output
@@ -272,5 +273,5 @@ def test_incomplete_installation_offers_recovery_only(tmp_path: Path) -> None:
     )
     UI(file=stream).final(result)
     assert "uv sync --python 3.14" in stream.getvalue()
-    assert "uv run python -B reactor key:generate" in stream.getvalue()
-    assert "reactor serve" not in stream.getvalue()
+    assert "uv run orionis key:generate" in stream.getvalue()
+    assert "uv run orionis serve" not in stream.getvalue()

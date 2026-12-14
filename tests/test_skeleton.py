@@ -334,7 +334,9 @@ def test_real_installation_and_sqlite_migrations(
                 }.issubset(tables)
                 for table in ("users", "permissions", "roles"):
                     assert database.execute(f"SELECT COUNT(*) FROM {table}").fetchone() == (0,)
-            if literal_value(values.get("QUEUE_CONNECTION")) == "database":
+            if stack == Stack.SLIM_WORKER:
+                assert "QUEUE_CONNECTION" not in values
+                assert result.queue_connection == "database"
                 assert {"jobs", "failed_jobs"}.issubset(tables)
     ignored = runner.run(
         [prerequisites.git, "check-ignore", "--no-index", ".env", ".venv/", "uv.lock"],

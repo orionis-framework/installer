@@ -48,8 +48,9 @@ MESSAGES: dict[str, str] = {
         "A file operation failed; check permissions and available disk space."
     ),
     "installation_recovery": (
-        " Project preserved at {path}. Review its configuration and run there: uv sync "
-        "--python 3.14; then: uv run python -B reactor key:generate (without --force)."
+        " Project preserved at {path}. Review its configuration. From that directory, "
+        "run `uv sync --python 3.14` followed by `uv run orionis key:generate`. "
+        "Omit --force to preserve any existing key."
     ),
     "requirement_invalid": "The skeleton contains an invalid dependency requirement.",
     "requirement_ambiguous": (
@@ -149,7 +150,7 @@ MESSAGES: dict[str, str] = {
     "seeders_unsafe": (
         "The skeleton administrator seeder requires review: executable seeder code "
         "cannot be certified automatically. Review its credentials and administrator "
-        "inputs before running migrate --seed."
+        "inputs before running `uv run orionis migrate --seed`."
     ),
     "connection_configuration_prompt": "Connection details are missing. Configure them now?",
     "connection_incomplete": "The connection is still incomplete; migration remains pending.",
@@ -157,7 +158,8 @@ MESSAGES: dict[str, str] = {
     "connection_display_hidden": "[value hidden; review .env]",
     "connection_changed": "The effective connection changed; review .env before migrating.",
     "non_interactive_connection_incomplete": (
-        "--migrate requires a complete connection; configure .env and run Reactor again."
+        "Configure the database connection in .env before running the listed migrations "
+        "with `uv run orionis`."
     ),
     "connection_invalid": "The connection is still invalid; migration remains pending.",
     "connection_display": "Connection: {connection}; database/service: {database}",
@@ -165,7 +167,7 @@ MESSAGES: dict[str, str] = {
     "migration_data_warning": ". Applying pending schema migrations.",
     "post_git_prompt": "Initialize Git in the project?",
     "post_migration_prompt": "Apply application and configured service migrations?",
-    "migration_command": "Preparing database storage: {command}",
+    "migration_command": "Preparing database storage with `uv run orionis {command}`.",
     "post_cancelled": "Operation cancelled. Project preserved at {path}.",
     "post_files_failed": "A post-install file operation failed.",
     "migration_partial_warning": (

@@ -326,6 +326,7 @@ def migration_commands(result: InstallationResult) -> tuple[str, ...]:
     if result.plan.stack in {Stack.MASTER, Stack.SSR}:
         commands.append("auth:migrate")
     values = read_env(result.plan.path / ".env")
+    values.setdefault("QUEUE_CONNECTION", result.queue_connection)
     for key, command in (
         ("CACHE_STORE", "cache:migrate"),
         ("QUEUE_CONNECTION", "queue:migrate"),

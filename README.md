@@ -48,27 +48,29 @@ The name you select becomes `APP_NAME`. If a dependency already uses that name
 (for example, `httpx`), the installer appends `-app` to the distribution name
 in `pyproject.toml` until it is available.
 
-From the new project directory, check the environment and run its sample tests:
+From the new project directory, check the environment and run its sample tests.
 
 ```bash
 uv run --locked python -c "import sys; from pathlib import Path; print(sys.version.split()[0]); print(Path(sys.prefix) == (Path.cwd() / '.venv').resolve())"
-uv run --locked python -B reactor test
+uv run orionis tests
 ```
 
-Expect Python 3.14.x, `True`, and two passing tests on the current official
-skeletons. Keep `.env` private and commit `uv.lock` with your application.
+Expect Python 3.14.x, `True`, and a passing suite for the selected stack.
+Keep `.env` private and commit `uv.lock` with your application.
 
 ## Stacks
 
-| Stack | Purpose |
-| --- | --- |
-| `master` | Full application with the framework's reference structure. |
-| `blank` | Minimal foundation for a new project (default). |
-| `ssr` | Server-side rendered applications. |
-| `slim_api` | Lightweight HTTP APIs. |
-| `slim_mcp` | Model Context Protocol applications. |
-| `slim_worker` | Background jobs and scheduled tasks. |
-| `slim_realtime` | WebSocket applications. |
+The installer clones the selected branch of the official skeleton repository.
+
+| Stack | Branch | Purpose |
+| --- | --- | --- |
+| `master` | `master` | Full application with the framework's reference structure. |
+| `blank` | `blank_1.x` | Minimal foundation for a new project (default). |
+| `ssr` | `ssr_1.x` | Server-side rendered applications. |
+| `slim_api` | `slim_api_1.x` | Lightweight HTTP APIs. |
+| `slim_mcp` | `slim_mcp_1.x` | Model Context Protocol applications. |
+| `slim_worker` | `slim_worker_1.x` | Background jobs and scheduled tasks. |
+| `slim_realtime` | `slim_realtime_1.x` | WebSocket applications. |
 
 ## Customize the installation
 
@@ -100,24 +102,25 @@ uvx --python 3.14 --from orionis-installer orionis new --help
 
 ## Run your project
 
-Start an HTTP, SSR, MCP or realtime application:
+Use `uv run orionis` from the application directory. Existing integrations that
+invoke `python reactor` with the project's interpreter use the same framework CLI.
+Start an HTTP, SSR, MCP or realtime application from the project directory.
 
 ```bash
 cd blog
-uv run python -B reactor serve
+uv run orionis serve
 ```
 
-Apply pending application migrations:
+Apply pending application migrations with the same CLI.
 
 ```bash
-uv run python -B reactor migrate
+uv run orionis migrate
 ```
 
-Slim Worker starts with `QUEUE_CONNECTION=sync`, so jobs execute in the
-dispatching process. To use a separate worker with the local SQLite database,
-set `QUEUE_CONNECTION=database` in the project's `.env`, then run:
+Slim Worker uses the database queue by default. Initialize the queue tables and
+start the worker from its project directory.
 
 ```bash
-uv run python -B reactor queue:migrate
-uv run python -B reactor queue:work
+uv run orionis queue:migrate
+uv run orionis queue:work
 ```

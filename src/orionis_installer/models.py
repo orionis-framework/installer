@@ -357,6 +357,8 @@ class InstallationResult:
         Diagnostics scoped to this installation result.
     published : bool
         Whether the staged application reached its final destination.
+    queue_connection : str or None
+        Effective queue connection reported by the installed application.
     """
 
     plan: InstallationPlan
@@ -367,6 +369,7 @@ class InstallationResult:
     framework_version: str | None = None
     warnings: list[str] = field(default_factory=list)
     published: bool = False
+    queue_connection: str | None = None
 
     @property
     def exit_code(self) -> int:
