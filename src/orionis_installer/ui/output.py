@@ -135,6 +135,14 @@ def _brand_logo(*, compact: bool = False) -> Text:
     Text
         Unicode raster retaining the outline and the three-color palette.
     """
+    lines = [Text.assemble(*row) for row in _logo_rows(compact=compact)]
+    return Text("\n").join(lines)
+
+
+def _logo_rows(*, compact: bool) -> list[list[tuple[str, str]]]:
+    """
+    Share the same bitmap cells between Rich text and the full-screen renderer.
+    """
     palette = {
         "B": "logo_outline",
         "Y": "logo_star",
@@ -151,9 +159,9 @@ def _brand_logo(*, compact: bool = False) -> Text:
         (3, 1, 7),
     )
     pixels = _compact_logo_pixels() if compact else _LOGO_PIXELS
-    lines: list[Text] = []
+    lines: list[list[tuple[str, str]]] = []
     for row in range(0, len(pixels), 4):
-        line = Text()
+        line: list[tuple[str, str]] = []
         for column in range(0, len(pixels[0]), 2):
             dots = 0
             colors: Counter[str] = Counter()
@@ -164,11 +172,11 @@ def _brand_logo(*, compact: bool = False) -> Text:
                     colors[color] += 1
             if colors:
                 color = colors.most_common(1)[0][0]
-                line.append(chr(0x2800 + dots), style=palette[color])
+                line.append((chr(0x2800 + dots), palette[color]))
             else:
-                line.append(" ")
+                line.append((" ", ""))
         lines.append(line)
-    return Text("\n").join(lines)
+    return lines
 
 
 class Output:
@@ -672,39 +680,16 @@ class Output:
         None
             Display preparation before launch and explain separate worker processes.
         """
-        from orionis_installer.post_install import migration_commands
-
-        if result.creation != State.COMPLETED:
-            self.message(MESSAGES["recovery_hint"])
-            self._command("uv sync --python 3.14")
-            self._command("uv run orionis key:generate")
-            return
-        if result.migrations != State.COMPLETED:
-            commands = migration_commands(result)
-            if commands:
+        for kind, value in next_steps(result):
+            if kind == "command":
+                self._command(value)
+            elif kind == "warning":
                 self.console.print()
-                self.warning(MESSAGES["migration_pending"])
-                for command in commands:
-                    self._command("uv run orionis " + command)
-                self.console.print()
-        stack = result.plan.stack.value
-        if stack == "slim_worker":
-            self._command("uv run orionis queue:work")
-            self.console.print()
-            self.message(MESSAGES["worker_hint"])
-            self._command("uv run orionis schedule:work")
-        elif stack == "blank":
-            self.message(MESSAGES["blank_hint"])
-            self._command("uv run orionis list")
-        elif result.plan.frontend:
-            self.message(MESSAGES["inertia_hint"])
-            self._command("uv run orionis serve --hot")
-        else:
-            self._command("uv run orionis serve")
-        if stack == "slim_mcp":
-            self.console.print()
-            self.message(MESSAGES["mcp_hint"])
-            self.console.print(Text(MESSAGES["mcp_inspector"], style="accent"))
+                self.warning(value)
+            elif kind == "link":
+                self.console.print(Text(value, style="accent"))
+            else:
+                self.message(value)
 
     def progress(self) -> InstallationProgress:
         """
@@ -941,6 +926,44 @@ class InstallationProgress:
             self.live.stop()
         elif self.current >= 0:
             self.output.console.print(self)
+
+
+def next_steps(result: InstallationResult) -> list[tuple[str, str]]:
+    """
+    Keep recovery advice, migration warnings and launch commands identical in both views.
+    """
+    from orionis_installer.post_install import migration_commands
+
+    if result.creation != State.COMPLETED:
+        return [
+            ("hint", MESSAGES["recovery_hint"]),
+            ("command", "uv sync --python 3.14"),
+            ("command", "uv run orionis key:generate"),
+        ]
+    steps: list[tuple[str, str]] = []
+    if result.migrations != State.COMPLETED and (commands := migration_commands(result)):
+        steps.append(("warning", MESSAGES["migration_pending"]))
+        steps.extend(("command", "uv run orionis " + command) for command in commands)
+    stack = result.plan.stack.value
+    if stack == "slim_worker":
+        steps.extend(
+            [
+                ("command", "uv run orionis queue:work"),
+                ("hint", MESSAGES["worker_hint"]),
+                ("command", "uv run orionis schedule:work"),
+            ]
+        )
+    elif stack == "blank":
+        steps.extend([("hint", MESSAGES["blank_hint"]), ("command", "uv run orionis list")])
+    elif result.plan.frontend:
+        steps.extend(
+            [("hint", MESSAGES["inertia_hint"]), ("command", "uv run orionis serve --hot")]
+        )
+    else:
+        steps.append(("command", "uv run orionis serve"))
+    if stack == "slim_mcp":
+        steps.extend([("hint", MESSAGES["mcp_hint"]), ("link", MESSAGES["mcp_inspector"])])
+    return steps
 
 
 def state_text(state: State) -> Text:

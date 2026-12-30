@@ -5,6 +5,7 @@ import re
 import signal
 import subprocess
 import threading
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -504,7 +505,12 @@ class Runner:
     Capture tools without exposing their output, and reap owned children.
     """
 
-    def __init__(self, *, environ: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        environ: Mapping[str, str] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> None:
         """
         Snapshot the environment used to prepare isolated child processes.
 
@@ -512,8 +518,39 @@ class Runner:
         ----------
         environ : Mapping[str, str] or None, optional
             Environment snapshot; use the current environment when omitted.
+        cancel_event : threading.Event or None, optional
+            Signal from the interactive terminal to stop the worker's native tools.
         """
         self.environ = dict(os.environ if environ is None else environ)
+        self._cancel_event = cancel_event
+
+    def _checkCancelled(self) -> None:
+        """
+        Stop this operation and any later launches once the user cancels.
+        """
+        if self._cancel_event is not None and self._cancel_event.is_set():
+            raise Cancelled(MESSAGES["process_cancelled"])
+
+    def _communicate(self, process: subprocess.Popen[str], timeout: float) -> tuple[str, str]:
+        """
+        Drain both pipes while observing cancellation under one fixed timeout.
+        """
+        if self._cancel_event is None:
+            return process.communicate(timeout=timeout)
+
+        deadline = time.monotonic() + timeout
+        while True:
+            self._checkCancelled()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(process.args, timeout)
+            try:
+                # communicate retains the captured output across timed retries.
+                streams = process.communicate(timeout=min(remaining, 0.1))
+            except subprocess.TimeoutExpired:
+                continue
+            self._checkCancelled()
+            return streams
 
     def run(
         self,
@@ -619,6 +656,7 @@ class Runner:
         job: _WindowsJob | None = None
         try:
             with _defer_spawn_interrupt():
+                self._checkCancelled()
                 try:
                     process = subprocess.Popen(
                         arguments,
@@ -642,12 +680,13 @@ class Runner:
                 if os.name == "nt":
                     try:
                         job = _WindowsJob(process)
+                        self._checkCancelled()
                         _resume_windows_process(process)
                     except OSError:
                         self._stop(process, job)
                         raise ProcessError(MESSAGES["process_group_failed"]) from None
             try:
-                stdout, stderr = process.communicate(timeout=timeout)
+                stdout, stderr = self._communicate(process, timeout)
             except subprocess.TimeoutExpired:
                 self._stop(process, job)
                 raise ProcessError(MESSAGES["process_timeout"].format(timeout=timeout)) from None
@@ -655,7 +694,7 @@ class Runner:
             if check and result.returncode:
                 raise ProcessError(MESSAGES["process_exit_failed"].format(code=result.returncode))
             return result
-        except KeyboardInterrupt:
+        except KeyboardInterrupt, Cancelled:
             if process is not None:
                 self._stop(process, job)
             raise Cancelled(MESSAGES["process_cancelled"]) from None

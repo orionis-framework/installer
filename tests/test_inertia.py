@@ -180,12 +180,14 @@ def test_decline_before_prerequisites(tmp_path: Path) -> None:
     A declined interactive plan must not launch tools or install a Python runtime.
     """
     with (
-        patch("orionis_installer.cli.UI") as interface,
+        patch("orionis_installer.cli.UI"),
+        patch("orionis_installer.ui.wizard.Wizard") as interface,
         patch("orionis_installer.cli._prompt_application"),
         patch("orionis_installer.cli._prompt_services"),
         patch("orionis_installer.cli.check_prerequisites") as prerequisites,
         patch("orionis_installer.cli.Runner") as runner,
     ):
+        interface.return_value.run.side_effect = lambda job: job()
         interface.return_value.confirm.return_value = False
         result = CliRunner().invoke(app, ["new", "site", "--path", str(tmp_path / "site")])
     assert result.exit_code == 0, result.output

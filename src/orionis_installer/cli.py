@@ -1,6 +1,7 @@
+from copy import copy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 import typer
 from orionis_installer import __version__
 from orionis_installer.exceptions import Cancelled, InstallerError
@@ -12,6 +13,7 @@ from orionis_installer.models import (
     Database,
     Frontend,
     InstallationPlan,
+    InstallationResult,
     PostInstallOptions,
     Stack,
     Storage,
@@ -33,6 +35,9 @@ from orionis_installer.validation import (
     validate_name,
     validate_text,
 )
+
+if TYPE_CHECKING:
+    from orionis_installer.ui.wizard import Wizard
 
 app = typer.Typer(
     name="orionis",
@@ -282,32 +287,44 @@ def _run_new(command: _NewCommand) -> None:
     settings = command.context.obj or {}
     ui = UI(no_color=command.no_color or settings.get("no_color", False))
     try:
-        if not command.no_interaction:
+        if command.no_interaction:
+            ui.banner()
+            plan = _build_plan(command)
+            validate_destination(plan.path)
+            if command.verbose or settings.get("verbose", False):
+                ui.message(MESSAGES["verbose_plan"])
+            ui.summary(plan)
+            result = _install(command, plan, ui, Runner())
+        else:
             ui.requireTty()
-        ui.banner()
-        if not command.no_interaction:
-            _prompt_application(command, ui)
-            _prompt_services(command, ui)
-        plan = _build_plan(command)
-        validate_destination(plan.path)
-        if command.verbose or settings.get("verbose", False):
-            ui.message(MESSAGES["verbose_plan"])
-        ui.summary(plan)
-        if not command.no_interaction and not ui.confirm(MESSAGES["confirm"], default=True):
-            ui.message(MESSAGES["not_confirmed"])
-            raise typer.Exit(0)
-        # Finding Python may trigger a download. Wait for a valid, confirmed plan.
-        runner = Runner()
-        prerequisites = check_prerequisites(runner, cwd=Path.cwd(), announce=ui.message)
-        ui.message(MESSAGES["installing"])
-        with ui.progress() as progress:
-            result = Installer(plan, prerequisites, runner, on_step=progress.step).install()
-        options = PostInstallOptions(git=command.git, migrate=command.migrate)
-        if not command.no_interaction:
-            ui.section(MESSAGES["section_setup"], MESSAGES["section_setup_hint"])
-        run_post_install(
-            result, options, prerequisites, runner, ui, no_interaction=command.no_interaction
-        )
+            from orionis_installer.ui.wizard import Wizard
+
+            initial = {
+                key: str(value)
+                for key in (
+                    "stack",
+                    "frontend",
+                    "name",
+                    "description",
+                    "author_name",
+                    "author_email",
+                    "storage",
+                    "database",
+                    "default_storage",
+                    "default_database",
+                    "git",
+                    "migrate",
+                )
+                if (value := getattr(command, key)) is not None
+            }
+            if command.verbose or settings.get("verbose", False):
+                initial["verbose"] = "1"
+            wizard = Wizard(initial, no_color=ui.no_color)
+            outcome = wizard.run(lambda: _interactive(command, wizard))
+            if outcome is None:
+                ui.message(MESSAGES["not_confirmed"])
+                raise typer.Exit(0)
+            result = outcome
         ui.final(result)
         raise typer.Exit(result.exit_code)
     except Cancelled as exc:
@@ -325,7 +342,49 @@ def _run_new(command: _NewCommand) -> None:
         raise typer.Exit(1) from exc
 
 
-def _prompt_application(command: _NewCommand, ui: UI) -> None:
+def _interactive(command: _NewCommand, ui: Wizard) -> InstallationResult | None:
+    """
+    Collect only omitted fields, replaying previous choices without touching the filesystem.
+    """
+    from orionis_installer.ui.wizard import Previous
+
+    while True:
+        draft = copy(command)
+        try:
+            _prompt_application(draft, ui)
+            _prompt_services(draft, ui)
+            plan = _build_plan(draft)
+            validate_destination(plan.path)
+            ui.summary(plan)
+            if not ui.confirm(MESSAGES["confirm"], default=True):
+                return None
+        except Previous:
+            continue
+        break
+    ui.begin()
+    return _install(draft, plan, ui, Runner(cancel_event=ui.cancel_event))
+
+
+def _install(
+    command: _NewCommand, plan: InstallationPlan, ui: UI | Wizard, runner: Runner
+) -> InstallationResult:
+    """
+    Run the same verified workflow from the wizard or the unattended CLI.
+    """
+    prerequisites = check_prerequisites(runner, cwd=Path.cwd(), announce=ui.message)
+    ui.message(MESSAGES["installing"])
+    with ui.progress() as progress:
+        result = Installer(plan, prerequisites, runner, on_step=progress.step).install()
+    options = PostInstallOptions(git=command.git, migrate=command.migrate)
+    if not command.no_interaction:
+        ui.section(MESSAGES["section_setup"], MESSAGES["section_setup_hint"])
+    run_post_install(
+        result, options, prerequisites, runner, ui, no_interaction=command.no_interaction
+    )
+    return result
+
+
+def _prompt_application(command: _NewCommand, ui: UI | Wizard) -> None:
     """
     Prompt for application metadata omitted from the command.
 
@@ -360,7 +419,16 @@ def _prompt_application(command: _NewCommand, ui: UI) -> None:
             )
         )
     if command.name is None:
-        command.name = ui.text(MESSAGES["name"], "orionis-app", validate_name)
+
+        def check_name(value: str) -> None:
+            """
+            Keep the form open for an invalid name or an occupied default destination.
+            """
+            validate_name(value)
+            if command.path is None:
+                validate_destination(Path.cwd() / value)
+
+        command.name = ui.text(MESSAGES["name"], "orionis-app", check_name)
     if command.description is None:
         command.description = ui.text(
             MESSAGES["description"],
@@ -379,7 +447,7 @@ def _prompt_application(command: _NewCommand, ui: UI) -> None:
         )
 
 
-def _prompt_services(command: _NewCommand, ui: UI) -> None:
+def _prompt_services(command: _NewCommand, ui: UI | Wizard) -> None:
     """
     Prompt for omitted storage, database, and active driver selections.
 
