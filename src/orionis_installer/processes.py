@@ -11,10 +11,8 @@ from pathlib import Path
 from orionis_installer.messages import MESSAGES
 from .exceptions import Cancelled, ProcessError
 
-# These are OS, locale, network/certificate and uv index/download settings, not
-# application settings. UV_PROJECT*, UV_WORKING_DIR, UV_CONFIG_FILE, UV_PYTHON,
-# VIRTUAL_ENV, CONDA_PREFIX, PYTHONPATH, PYTHONHOME and arbitrary app/cloud variables
-# are deliberately absent to keep application settings out of child processes.
+# Start every process with OS and locale settings only. Download tools get
+# separate allowlists so application code cannot read installer credentials.
 _ENVIRONMENT_ALLOWLIST = frozenset(
     {
         "PATH",
@@ -37,6 +35,10 @@ _ENVIRONMENT_ALLOWLIST = frozenset(
         "LC_ALL",
         "LC_CTYPE",
         "TZ",
+    }
+)
+_NETWORK_ALLOWLIST = frozenset(
+    {
         "HTTP_PROXY",
         "HTTPS_PROXY",
         "ALL_PROXY",
@@ -46,6 +48,10 @@ _ENVIRONMENT_ALLOWLIST = frozenset(
         "REQUESTS_CA_BUNDLE",
         "CURL_CA_BUNDLE",
         "GIT_SSL_CAINFO",
+    }
+)
+_UV_ALLOWLIST = frozenset(
+    {
         "UV_SYSTEM_CERTS",
         "UV_NATIVE_TLS",
         "UV_OFFLINE",
@@ -70,7 +76,6 @@ _ENVIRONMENT_ALLOWLIST = frozenset(
         "UV_INDEX_STRATEGY",
         "UV_NO_INDEX",
         "UV_FIND_LINKS",
-        "UV_INSECURE_HOST",
     }
 )
 _INDEX_CREDENTIAL = re.compile(r"UV_INDEX_[A-Z0-9_]+_(?:USERNAME|PASSWORD)\Z")
@@ -134,12 +139,13 @@ def isolated_environment(
     *,
     cwd: Path | None = None,
     excluded_roots: Sequence[Path] = (),
+    executable: Path | None = None,
 ) -> dict[str, str]:
     """
     Build an isolated child environment without loading dotenv files.
 
-    Named uv index credentials are retained for authenticated indexes but never
-    printed. Environment keys are matched case insensitively on Windows.
+    Only Git and uv receive network configuration. Only uv receives index
+    credentials and download policies. No tool privileges are granted by default.
 
     Parameters
     ----------
@@ -149,6 +155,8 @@ def isolated_environment(
         Working directory excluded from executable search.
     excluded_roots : Sequence[Path], optional
         Untrusted directory trees excluded from executable search.
+    executable : Path or None, optional
+        Absolute path of the trusted program selected by the installer.
 
     Returns
     -------
@@ -156,32 +164,49 @@ def isolated_environment(
         Allowlisted network, OS and uv settings with fixed isolation flags.
     """
     source = os.environ if base is None else base
+    name = executable.name if executable is not None and executable.is_absolute() else ""
+    if os.name == "nt":
+        name = name.casefold()
+        if name.endswith((".exe", ".com")):
+            name = name[:-4]
+    allowed = _ENVIRONMENT_ALLOWLIST
+    if name in {"git", "uv"}:
+        allowed |= _NETWORK_ALLOWLIST
+    if name == "uv":
+        allowed |= _UV_ALLOWLIST
     result: dict[str, str] = {}
     for key, value in source.items():
         normalized = key.upper()
-        if normalized in _ENVIRONMENT_ALLOWLIST or _INDEX_CREDENTIAL.fullmatch(normalized):
+        if normalized in allowed or (name == "uv" and _INDEX_CREDENTIAL.fullmatch(normalized)):
             result[key if os.name != "nt" else normalized] = value
     path_key = next((key for key in result if key.upper() == "PATH"), "PATH")
     result[path_key] = _trusted_path(result.get(path_key, ""), cwd or Path.cwd(), excluded_roots)
+    if name == "uv":
+        result.update({"UV_NO_CONFIG": "1", "UV_NO_PROGRESS": "1", "UV_COLOR": "never"})
     result.update(
         {
             "PYTHONNOUSERSITE": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUTF8": "1",
-            "UV_NO_PROGRESS": "1",
-            "UV_COLOR": "never",
             "NO_COLOR": "1",
             "GIT_TERMINAL_PROMPT": "0",
+            "GIT_ALLOW_PROTOCOL": "https",
             # A fixed official URL must not be rewritten by global Git config;
             # globally registered smudge filters must not execute template code.
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_CONFIG_NOSYSTEM": "1",
             # Do not run a globally configured Git template hook during git init.
-            "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_COUNT": "5",
             "GIT_CONFIG_KEY_0": "core.hooksPath",
             "GIT_CONFIG_VALUE_0": os.devnull,
             "GIT_CONFIG_KEY_1": "init.templateDir",
             "GIT_CONFIG_VALUE_1": "",
+            "GIT_CONFIG_KEY_2": "http.followRedirects",
+            "GIT_CONFIG_VALUE_2": "false",
+            "GIT_CONFIG_KEY_3": "http.sslVerify",
+            "GIT_CONFIG_VALUE_3": "true",
+            "GIT_CONFIG_KEY_4": "fetch.fsckObjects",
+            "GIT_CONFIG_VALUE_4": "true",
         }
     )
     return result
@@ -582,7 +607,10 @@ class Runner:
         if not working_directory.is_dir() or timeout <= 0:
             raise ValueError(MESSAGES["process_working_directory_invalid"])
         environment = isolated_environment(
-            self.environ, cwd=working_directory, excluded_roots=(working_directory,)
+            self.environ,
+            cwd=working_directory,
+            excluded_roots=(working_directory,),
+            executable=executable,
         )
         if env:
             # Explicit overrides are controlled by the caller, never inherited.

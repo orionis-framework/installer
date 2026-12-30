@@ -115,6 +115,7 @@ def check_prerequisites(  # NOSONAR
         raise PrerequisiteError(MESSAGES["git_missing"])
     if any(executable.suffix.lower() in {".cmd", ".bat"} for executable in (uv, git)):
         raise PrerequisiteError(MESSAGES["prerequisite_wrapper_unsupported"])
+    uv_environment = isolated_environment(environment, cwd=cwd, executable=uv)
     try:
         runner.run([uv, "--version"], cwd=cwd, timeout=30)
         runner.run([git, "--version"], cwd=cwd, timeout=30)
@@ -131,7 +132,7 @@ def check_prerequisites(  # NOSONAR
             "--no-python-downloads",
         ]
         found = runner.run(
-            find_command, cwd=neutral_directory, env=isolated, timeout=60, check=False
+            find_command, cwd=neutral_directory, env=uv_environment, timeout=60, check=False
         )
         if found.returncode:
             normalized = {key.upper(): value for key, value in environment.items()}
@@ -145,13 +146,13 @@ def check_prerequisites(  # NOSONAR
                 runner.run(
                     [uv, "python", "install", PYTHON_REQUEST, "--no-bin", "--no-registry"],
                     cwd=neutral_directory,
-                    env=isolated,
+                    env=uv_environment,
                     timeout=600,
                 )
             except ProcessError:
                 raise PrerequisiteError(MESSAGES["python_download_failed"]) from None
             found = runner.run(
-                find_command, cwd=neutral_directory, env=isolated, timeout=60, check=False
+                find_command, cwd=neutral_directory, env=uv_environment, timeout=60, check=False
             )
         if found.returncode:
             raise PrerequisiteError(MESSAGES["python_find_failed"])

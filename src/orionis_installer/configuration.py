@@ -61,6 +61,28 @@ def orionis_requirement(document: tomlkit.TOMLDocument) -> Requirement:
     return matches[0]
 
 
+def _check_dependency_sources(document: tomlkit.TOMLDocument) -> None:
+    """
+    Reject resolver overrides and non-registry dependencies before invoking uv.
+    """
+    project = document["project"]
+    uv = document.get("tool", {}).get("uv", {})
+    # Official skeletons are virtual applications. They never build a local distribution.
+    if "build-system" in document or not isinstance(uv, dict) or set(uv) - {"package"}:
+        raise CompatibilityError(MESSAGES["skeleton_dependency_redirect"])
+    dependencies = [project.get("dependencies", [])]
+    for groups in (project.get("optional-dependencies", {}), document.get("dependency-groups", {})):
+        if not isinstance(groups, dict):
+            raise CompatibilityError(MESSAGES["manifest_incompatible"])
+        dependencies.extend(groups.values())
+    for group in dependencies:
+        if not isinstance(group, list):
+            raise CompatibilityError(MESSAGES["manifest_incompatible"])
+        for spec in group:
+            if not isinstance(spec, str) or Requirement(spec).url:
+                raise CompatibilityError(MESSAGES["skeleton_dependency_redirect"])
+
+
 def configure_pyproject(  # NOSONAR
     root: Path,
     plan: InstallationPlan,
@@ -96,6 +118,7 @@ def configure_pyproject(  # NOSONAR
     try:
         document = tomlkit.parse(path.read_text(encoding="utf-8"))
         requirement = orionis_requirement(document)
+        _check_dependency_sources(document)
         requires_python = document.get("project", {}).get("requires-python")
         if not requires_python or not SpecifierSet(str(requires_python)).contains(python_version):
             raise CompatibilityError(MESSAGES["skeleton_python_unsupported"])
@@ -104,6 +127,8 @@ def configure_pyproject(  # NOSONAR
         ):
             raise CompatibilityError(MESSAGES["framework_marker_unsupported"])
         requirement.extras |= set(plan.extras)
+        if plan.frontend is not None:
+            requirement.specifier &= SpecifierSet(">=1.24.0,<2.0")
         project = document["project"]
         original_authors = list(project.get("authors", []))
         project["name"] = distribution_name or plan.name
@@ -136,13 +161,12 @@ def configure_pyproject(  # NOSONAR
         if "uv" not in document["tool"]:
             document["tool"]["uv"] = tomlkit.table()
         uv = document["tool"]["uv"]
-        if "workspace" in uv or "sources" in uv:
-            raise CompatibilityError(MESSAGES["skeleton_dependency_redirect"])
         uv["package"] = False
         path.write_text(tomlkit.dumps(document), encoding="utf-8")
     except (
         KeyError,
         TypeError,
+        AttributeError,
         ValueError,
         InvalidSpecifier,
         tomlkit.exceptions.ParseError,

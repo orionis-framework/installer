@@ -1,23 +1,34 @@
 import re
 from rich.theme import Theme
 
-_BOLD_CYAN = "bold #4cc9f0"
+# Share the Reactor palette between Rich and the interactive prompt renderer.
+CYAN = "#60e1ff"
+BLUE = "#78aaff"
+GOLD = "#ffce64"
+INK = "#dceafb"
+MUTED = "#97aec9"
+EDGE = "#476886"
+SELECT = "#123854"
+PRIMARY = "#081523"
+_BOLD_CYAN = f"bold {CYAN}"
 
 THEME = Theme(
     {
         "orionis": _BOLD_CYAN,
-        "logo_outline": "bold #134675",
-        "logo_star": "bold #f4c430",
+        "logo_outline": f"bold {BLUE}",
+        "logo_star": f"bold {GOLD}",
         "logo_spark": _BOLD_CYAN,
-        "accent": "#4cc9f0",
-        "success": "#76dbac",
-        "warning": "#f4c430",
-        "error": "bold #ff8d9c",
-        "muted": "#a0aec0",
-        "border": "#385575",
-        "heading": "bold #eef6ff",
+        "accent": CYAN,
+        "blue": BLUE,
+        "active": f"bold {PRIMARY} on {CYAN}",
+        "success": "#62e4b5",
+        "warning": GOLD,
+        "error": "bold #ff867c",
+        "muted": MUTED,
+        "border": EDGE,
+        "heading": f"bold {INK}",
         "number": _BOLD_CYAN,
-        "command": "#d7edff",
+        "command": INK,
     }
 )
 

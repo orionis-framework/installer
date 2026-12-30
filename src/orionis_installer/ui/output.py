@@ -15,7 +15,13 @@ from rich.table import Table
 from rich.text import Text
 from orionis_installer import __version__
 from orionis_installer.exceptions import Cancelled
-from orionis_installer.models import InstallationPlan, InstallationResult, State
+from orionis_installer.models import (
+    INERTIA_SOURCES,
+    STACKS,
+    InstallationPlan,
+    InstallationResult,
+    State,
+)
 from orionis_installer.ui.messages import DATABASE_CHOICES, LABELS, MESSAGES, STORAGE_CHOICES
 from orionis_installer.ui.theme import THEME, terminal_text
 
@@ -27,6 +33,12 @@ _STATES = {
     State.FAILED: ("!", "error"),
     State.CANCELLED: ("!", "warning"),
 }
+
+_WORDMARK = (
+    "█▀▀█  █▀▀█  ▀█▀  █▀▀█  █▄  █  ▀█▀  █▀▀▀",
+    "█  █  █▄▄▀   █   █  █  █ ▀▄█   █   ▀▀▀█",
+    "█▄▄█  █  █  ▄█▄  █▄▄█  █   █  ▄█▄  ▄▄▄█",
+)
 
 _LOGO_PIXELS = (
     "......................BBBBB.......................",
@@ -290,14 +302,22 @@ class Output:
         None
             Display the brand, installer version, and required runtime without network access.
         """
-        identity = Text("ORIONIS", style="heading")
-        identity.append("\nAPPLICATION INSTALLER", style="accent")
-        identity.append("\n" + MESSAGES["tagline"], style="muted")
-        separator = " | " if self.console.options.ascii_only else " · "
-        identity.append("\n\nInstaller ", style="muted")
-        identity.append("v" + __version__, style="accent")
-        identity.append("\nPython 3.14" + separator + "uv", style="muted")
-        if self.panel_width >= 70 and not self.console.options.ascii_only:
+        expanded = self.panel_width >= 70 and not self.console.options.ascii_only
+        separator = "  |  " if self.console.options.ascii_only else "  ·  "
+        identity = Text()
+        if expanded:
+            for index, line in enumerate(_WORDMARK):
+                identity.append(line + "\n", style="orionis" if index < 2 else "logo_outline")
+            identity.append("\n")
+        else:
+            identity.append("ORIONIS" + ("\n" if self.panel_width < 36 else "  "), style="orionis")
+        identity.append("Installer ", style="heading")
+        identity.append("v" + __version__, style="warning")
+        identity.append("\n" if self.panel_width < 54 else separator, style="border")
+        identity.append("Python 3.14" + separator + "uv", style="muted")
+        count = len(set(STACKS.values()) | set(INERTIA_SOURCES.values()))
+        identity.append("\n" + MESSAGES["catalog"].format(count=count), style="blue")
+        if expanded:
             logo = _brand_logo(compact=True)
             layout = Table.grid(padding=(0, 3))
             layout.add_column(width=13)
@@ -310,9 +330,9 @@ class Output:
         self.console.print(
             Panel(
                 content,
-                border_style="logo_outline",
+                border_style="border",
                 box=box.ROUNDED,
-                padding=(1, 2) if self.panel_width >= 54 else (0, 1),
+                padding=(0, 2) if self.panel_width >= 54 else (0, 1),
                 width=self.panel_width,
             )
         )
@@ -333,10 +353,21 @@ class Output:
         None
             Write the divider, optional guidance, and surrounding spacing.
         """
+        sections = [MESSAGES[f"section_{key}"] for key in ("application", "services", "setup")]
+        heading = Text(terminal_text(label), style="orionis")
+        if label in sections and self.panel_width >= 64:
+            heading = Text()
+            for step in sections:
+                if heading:
+                    heading.append("  /  ", style="border")
+                if step == label:
+                    heading.append(f"[{step}]", style="active")
+                else:
+                    heading.append(step, style="muted")
         self.console.print()
         self.console.print(
             Rule(
-                Text(terminal_text(label), style="orionis"),
+                heading,
                 style="border",
                 align="left",
                 characters=self.line_character,
@@ -344,7 +375,8 @@ class Output:
         )
         if detail:
             self.console.print(Text(terminal_text(detail), style="muted"))
-        self.console.print()
+        if label not in sections:
+            self.console.print()
 
     def choice(self, label: str, caption: str) -> None:
         """
@@ -364,6 +396,8 @@ class Output:
         """
         short_labels = {
             MESSAGES["stack"]: LABELS["stack"],
+            MESSAGES["frontend"]: LABELS["frontend"],
+            MESSAGES["confirm"]: LABELS["creation"],
             MESSAGES["storage"]: LABELS["drivers_storage"],
             MESSAGES["default_storage"]: LABELS["storage"],
             MESSAGES["database"]: LABELS["drivers_database"],
@@ -371,7 +405,7 @@ class Output:
             MESSAGES["git"]: LABELS["git"],
             MESSAGES["migrate"]: LABELS["migrations"],
         }
-        line = Text("  + ", style="success")
+        line = Text("  + " if self.console.options.ascii_only else "  ✔ ", style="success")
         line.append(terminal_text(short_labels.get(label, label)) + "  ", style="muted")
         line.append(terminal_text(caption), style="heading")
         self.console.print(line)
@@ -463,9 +497,9 @@ class Output:
         Returns
         -------
         Group
-            Heading, blank line, and label-value grid as one renderable.
+            Heading and label-value grid as one renderable.
         """
-        return Group(Text(title.upper(), style="accent"), Text(""), self._table(rows))
+        return Group(Text(title.upper(), style="orionis"), self._table(rows))
 
     def summary(self, plan: InstallationPlan) -> None:
         """
@@ -494,7 +528,8 @@ class Output:
             )
         source: list[tuple[str, object]] = [
             ("stack", plan.source.label),
-            ("branch", plan.source.branch),
+            *([("frontend", plan.frontend.value.title())] if plan.frontend else []),
+            ("branch", Text(terminal_text(plan.source.branch), style="warning")),
             ("python", "3.14.x"),
         ]
         services: list[tuple[str, object]] = [
@@ -506,7 +541,7 @@ class Output:
             services.insert(1, ("drivers_storage", dict(STORAGE_CHOICES)[plan.storage.value]))
         if plan.database != plan.active_database:
             services.insert(-1, ("drivers_database", dict(DATABASE_CHOICES)[plan.database.value]))
-        if self.panel_width >= 92:
+        if self.panel_width >= 80:
             columns = Table.grid(expand=True, padding=(0, 4))
             columns.add_column(ratio=1)
             columns.add_column(ratio=1)
@@ -525,9 +560,7 @@ class Output:
             Panel(
                 Group(
                     self._table(application),
-                    Text(""),
                     Rule(style="border", characters=self.line_character),
-                    Text(""),
                     configuration,
                     Text(""),
                     self._table([("repository", plan.source.repository)]),
@@ -564,7 +597,10 @@ class Output:
         else:
             ready, headline_style = "not_ready", "error"
         facts: list[tuple[str, object]] = [
-            ("stack", result.plan.source.label + " / " + result.plan.source.branch),
+            ("name", result.plan.name),
+            ("stack", result.plan.source.label),
+            *([("frontend", result.plan.frontend.value.title())] if result.plan.frontend else []),
+            ("branch", result.plan.source.branch),
             ("python", result.python_version or State.PENDING.value),
             ("framework", result.framework_version or State.PENDING.value),
             ("storage", dict(STORAGE_CHOICES)[result.plan.active_storage.value]),
@@ -581,10 +617,10 @@ class Output:
             ("git", state_text(result.git)),
             ("migrations", state_text(result.migrations)),
         ]
-        if self.panel_width >= 92:
+        if self.panel_width >= 80:
             columns = Table.grid(expand=True, padding=(0, 4))
-            columns.add_column(ratio=1)
-            columns.add_column(ratio=1)
+            columns.add_column(ratio=3)
+            columns.add_column(ratio=2)
             columns.add_row(
                 self._group(MESSAGES["group_runtime"], facts),
                 self._group(MESSAGES["group_operations"], operations),
@@ -618,7 +654,7 @@ class Output:
         for warning in result.warnings:
             self.warning(warning)
         if result.published:
-            self.section(MESSAGES["next"], MESSAGES["next_hint"])
+            self.section(MESSAGES["next"])
             self._command("cd " + quote_directory(result.plan.path))
             self._nextSteps(result)
 
@@ -660,6 +696,9 @@ class Output:
         elif stack == "blank":
             self.message(MESSAGES["blank_hint"])
             self._command("uv run orionis list")
+        elif result.plan.frontend:
+            self.message(MESSAGES["inertia_hint"])
+            self._command("uv run orionis serve --hot")
         else:
             self._command("uv run orionis serve")
         if stack == "slim_mcp":
@@ -830,11 +869,24 @@ class InstallationProgress:
         elapsed = max(0, int(time.monotonic() - self.started))
         footer = Text(self.detail, style="muted", overflow="fold")
         completed = self.states.count(State.COMPLETED)
-        track = Text("[", style="border")
+        track = Text()
+        ascii_only = self.output.console.options.ascii_only
+        segment = max(1, (self.output.panel_width - 36) // len(self.states))
         for state in self.states:
             marker, style = _STATES[state]
-            track.append("=" if state == State.COMPLETED else marker, style=style)
-        track.append(f"]  {completed}/{len(self.labels)} stages complete", style="muted")
+            if state == State.COMPLETED:
+                marker = "=" if ascii_only else "━"
+            elif state == State.PENDING:
+                marker = "-" if ascii_only else "─"
+                style = "border"
+            elif state == State.RUNNING and not ascii_only:
+                marker = "▶"
+            if state in (State.COMPLETED, State.PENDING):
+                track.append(marker * segment, style=style)
+            else:
+                track.append(marker.center(segment, "-" if ascii_only else "─"), style=style)
+            track.append(" ")
+        track.append(f" {completed}/{len(self.labels)} stages complete", style="heading")
         return Panel(
             Group(track, Text(""), table, Text(""), footer),
             title=Text(MESSAGES["progress_title"], style="orionis"),

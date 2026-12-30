@@ -21,7 +21,12 @@ from orionis_installer.messages import MESSAGES
 from orionis_installer.models import Database, InstallationPlan, InstallationResult, State, Storage
 from orionis_installer.prerequisites import Prerequisites
 from orionis_installer.processes import Runner
-from orionis_installer.skeleton import clone_skeleton, publish, staging_destination
+from orionis_installer.skeleton import (
+    clone_skeleton,
+    publish,
+    validate_inertia_client,
+    staging_destination,
+)
 from orionis_installer.validation import is_redirect
 
 # Run in the application's Python, never import the framework in this process.
@@ -369,6 +374,8 @@ class Installer:
                     staging, self.prerequisites.git, self.runner, source=self.plan.source
                 )
                 self._step(MESSAGES["phase_configuration"])
+                if self.plan.frontend:
+                    validate_inertia_client(staging, self.plan.frontend)
                 requirement = configure_pyproject(
                     staging,
                     self.plan,

@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -20,6 +20,17 @@ class Stack(StrEnum):
     SLIM_MCP = "slim_mcp"
     SLIM_WORKER = "slim_worker"
     SLIM_REALTIME = "slim_realtime"
+    INERTIA = "inertia"
+
+
+class Frontend(StrEnum):
+    """
+    Select the Inertia skeleton for a specific frontend.
+    """
+
+    VUE = "vue"
+    REACT = "react"
+    SVELTE = "svelte"
 
 
 @dataclass(frozen=True)
@@ -138,6 +149,23 @@ STACKS: dict[Stack, SkeletonSource] = {
         label="Realtime",
         description="A focused WebSocket application for realtime connections.",
     ),
+    Stack.INERTIA: SkeletonSource(
+        repository=BASE_REPOSITORY,
+        branch="inertia_1.x",
+        label="Inertia",
+        description="Serve interactive Vue, React or Svelte pages from Orionis.",
+    ),
+}
+INERTIA_SOURCES: dict[Frontend, SkeletonSource] = {
+    Frontend.VUE: STACKS[Stack.INERTIA],
+    Frontend.REACT: replace(STACKS[Stack.INERTIA], branch="inertia_react_1.x"),
+    Frontend.SVELTE: replace(STACKS[Stack.INERTIA], branch="inertia_svelte_1.x"),
+}
+# Public keys match the checkout directories used by CI and release tooling.
+SKELETONS: dict[str, SkeletonSource] = {
+    **{stack.value: source for stack, source in STACKS.items()},
+    "inertia_react": INERTIA_SOURCES[Frontend.REACT],
+    "inertia_svelte": INERTIA_SOURCES[Frontend.SVELTE],
 }
 DEFAULT_STACK = Stack.BLANK
 
@@ -208,6 +236,8 @@ class InstallationPlan:
         Effective connection when installing all database drivers.
     stack : Stack
         Source catalog entry defining the starting application's repository and branch.
+    frontend : Frontend or None
+        Client selected for an Inertia project. Defaults to Vue for that stack.
     """
 
     name: str
@@ -220,6 +250,7 @@ class InstallationPlan:
     default_storage: Storage | None = None
     default_database: Database | None = None
     stack: Stack = DEFAULT_STACK
+    frontend: Frontend | None = None
 
     def __post_init__(self) -> None:
         """
@@ -234,6 +265,14 @@ class InstallationPlan:
 
         if not isinstance(self.stack, Stack) or self.stack not in STACKS:
             raise ValidationError(MESSAGES["plan_stack_invalid"])
+        if self.stack == Stack.INERTIA and self.frontend is None:
+            object.__setattr__(self, "frontend", Frontend.VUE)
+        if self.frontend is not None and (
+            self.stack != Stack.INERTIA
+            or not isinstance(self.frontend, Frontend)
+            or self.frontend not in INERTIA_SOURCES
+        ):
+            raise ValidationError(MESSAGES["plan_frontend_invalid"])
         if not isinstance(self.storage, Storage) or not isinstance(self.database, Database):
             raise ValidationError(MESSAGES["plan_drivers_invalid"])
         validate_name(self.name)
@@ -242,6 +281,19 @@ class InstallationPlan:
             validate_text(self.author_name, MESSAGES["author_label"])
         if self.author_email:
             validate_email(self.author_email)
+        self._validateDefaults()
+        validate_text(str(self.path), MESSAGES["destination_label"])
+        object.__setattr__(self, "path", self.path.absolute())
+
+    def _validateDefaults(self) -> None:
+        """
+        Require concrete defaults compatible with the selected drivers.
+
+        Raises
+        ------
+        ValidationError
+            If a default is invalid or unavailable in the selected driver set.
+        """
         if any(
             default is not None and not isinstance(default, kind)
             for default, kind in (
@@ -256,19 +308,19 @@ class InstallationPlan:
             raise ValidationError(MESSAGES["default_storage_invalid"])
         if self.database != Database.ALL and self.default_database not in (None, self.database):
             raise ValidationError(MESSAGES["default_database_invalid"])
-        validate_text(str(self.path), MESSAGES["destination_label"])
-        object.__setattr__(self, "path", self.path.absolute())
 
     @property
     def source(self) -> SkeletonSource:
         """
-        Resolve the selected stack's repository and branch from the catalog.
+        Resolve the exact catalog branch for the selected stack and frontend.
 
         Returns
         -------
         SkeletonSource
             Immutable source metadata for the validated stack selection.
         """
+        if self.frontend is not None:
+            return INERTIA_SOURCES[self.frontend]
         return STACKS[self.stack]
 
     @property

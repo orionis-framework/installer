@@ -1,6 +1,8 @@
 import os
+from textwrap import fill
 from collections.abc import Callable, Mapping
 from prompt_toolkit import Application, PromptSession
+from prompt_toolkit.application import get_app
 from prompt_toolkit.data_structures import Point
 from prompt_toolkit.document import Document
 from prompt_toolkit.formatted_text import FormattedText
@@ -10,32 +12,54 @@ from prompt_toolkit.layout import HSplit, Layout, Window
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.output import ColorDepth
 from prompt_toolkit.styles import Style
+from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit.validation import ValidationError as PromptValidationError
 from prompt_toolkit.validation import Validator
 
 from orionis_installer.exceptions import InstallerError
+from orionis_installer.models import INERTIA_SOURCES, STACKS, Stack
 from orionis_installer.ui.messages import (
     DATABASE_DESCRIPTIONS,
     MESSAGES,
     STORAGE_DESCRIPTIONS,
 )
-from orionis_installer.ui.theme import terminal_text
+from orionis_installer.ui.theme import (
+    BLUE,
+    CYAN,
+    EDGE,
+    GOLD,
+    INK,
+    MUTED,
+    PRIMARY,
+    SELECT,
+    terminal_text,
+)
 
 PROMPT_STYLE = Style.from_dict(
     {
-        "question": "bold #eef6ff",
-        "selected": "bold #eef6ff bg:#18354d",
-        "marker": "bold #f4c430",
-        "number": "#4cc9f0",
-        "hint": "#a0aec0",
-        "default": "#f4c430",
-        "description": "#bdd6e9",
+        "question": f"bold {CYAN}",
+        "selected": f"bold bg:{SELECT}",
+        "primary": f"bold {PRIMARY} bg:{CYAN}",
+        "marker": f"bold {GOLD}",
+        "number": CYAN,
+        "edge": EDGE,
+        "hint": MUTED,
+        "default": GOLD,
+        "branch": BLUE,
+        "description": INK,
     }
 )
 
 
 def selector_text(
-    choices: list[tuple[str, str]], selected: int, default: str, *, inline: bool = False
+    choices: list[tuple[str, str]],
+    selected: int,
+    default: str,
+    *,
+    inline: bool = False,
+    width: int = 80,
+    ascii_only: bool = False,
+    branches: Mapping[str, str] | None = None,
 ) -> FormattedText:
     """
     Render selection markers, literal captions, and the default badge.
@@ -50,6 +74,12 @@ def selector_text(
         Machine value to mark as the proposed default.
     inline : bool, optional
         Whether to arrange short confirmation choices on one line.
+    width : int, optional
+        Available columns for a highlighted row and its source.
+    ascii_only : bool, optional
+        Use portable selection markers.
+    branches : Mapping of str to str or None, optional
+        Exact branches for source choices on wider screens.
 
     Returns
     -------
@@ -57,15 +87,52 @@ def selector_text(
         Styled fragments whose selected and default states remain visible without color.
     """
     fragments: list[tuple[str, str]] = []
+    marker = ">" if ascii_only else "❯"
+    default_marker = MESSAGES["default_marker"] if width >= 26 else " *"
+    compact = width < 32
+    prefix_width = 3 if compact else 7  # Marker, shortcut and spacing.
+    column = (
+        prefix_width
+        + 4
+        + max(
+            get_cwidth(terminal_text(caption)) + (len(default_marker) if value == default else 0)
+            for value, caption in choices
+        )
+    )
+    show_branches = bool(branches) and width >= column + max(
+        get_cwidth(terminal_text(branch)) for branch in (branches or {}).values()
+    )
     for index, (value, caption) in enumerate(choices):
         active = index == selected
-        fragments.append(("class:marker", "  > " if active else "    "))
-        if not inline:
-            fragments.append(("class:number", f"{index + 1:02d}  "))
-        fragments.append(("class:selected" if active else "", " " + terminal_text(caption) + " "))
+        if index:
+            fragments.append(("", "  " if inline else "\n"))
+        if inline:
+            fragments.append(
+                (
+                    "class:primary" if active else "class:hint",
+                    f" [{terminal_text(caption)}] " if active else f"  {terminal_text(caption)}  ",
+                )
+            )
+            if value == default:
+                fragments.append(("class:default", default_marker))
+            continue
+        focus = " class:selected" if active else ""
+        text = terminal_text(caption)
+        prefix = marker if active else " "
+        fragments.append(("class:marker" + focus, prefix if compact else f" {prefix} "))
+        number = f"{index + 1} " if compact else f"{index + 1:02d}  "
+        fragments.append(("class:number" + focus, number))
+        fragments.append(("class:description" + focus, text))
+        used = prefix_width + get_cwidth(text)
         if value == default:
-            fragments.append(("class:default", MESSAGES["default_marker"]))
-        fragments.append(("", "   " if inline else "\n"))
+            fragments.append(("class:default" + focus, default_marker))
+            used += len(default_marker)
+        if show_branches and branches:
+            branch = terminal_text(branches.get(value, ""))
+            fragments.append(("class:branch" + focus, " " * (column - used) + branch))
+            used = column + get_cwidth(branch)
+        if active:
+            fragments.append(("class:selected", " " * max(0, width - used)))
     return FormattedText(fragments)
 
 
@@ -174,8 +241,11 @@ class Prompts:
         return session.prompt(
             FormattedText(
                 [
-                    ("class:question", terminal_text(label) + "\n"),
-                    ("class:hint", MESSAGES["password_hint" if password else "text_hint"] + "\n"),
+                    ("class:question", "  " + terminal_text(label) + "\n"),
+                    (
+                        "class:hint",
+                        "  " + MESSAGES["password_hint" if password else "text_hint"] + "\n",
+                    ),
                     ("class:marker", "  > "),
                 ]
             ),
@@ -229,6 +299,14 @@ class Prompts:
             raise ValueError(MESSAGES["invalid_selector"])
         if len(set(values)) != len(values):
             raise ValueError(MESSAGES["invalid_selector_duplicate"])
+        branches: dict[str, str] = {}
+        if label == MESSAGES["stack"]:
+            branches = {stack.value: source.branch for stack, source in STACKS.items()}
+            branches[Stack.INERTIA.value] = " / ".join(
+                client.value.title() for client in INERTIA_SOURCES
+            )
+        elif label == MESSAGES["frontend"]:
+            branches = {client.value: source.branch for client, source in INERTIA_SOURCES.items()}
         if descriptions is None:
             if label in (MESSAGES["storage"], MESSAGES["default_storage"]):
                 descriptions = STORAGE_DESCRIPTIONS
@@ -329,7 +407,9 @@ class Prompts:
         if inline and values == ["yes", "no"]:
 
             @bindings.add("y")
+            @bindings.add("Y")
             @bindings.add("n")
+            @bindings.add("N")
             def choose_decision(event: KeyPressEvent) -> None:
                 """
                 Select a confirmation shortcut and wait for explicit acceptance.
@@ -367,6 +447,37 @@ class Prompts:
             """
             event.app.exit(exception=EOFError())
 
+        def columns() -> int:
+            """
+            Reserve one terminal cell to avoid automatic line wrapping on resize.
+            """
+            return max(1, min(104, get_app().output.get_size().columns - 1))
+
+        def ascii_only() -> bool:
+            """
+            Keep interactive markers portable on legacy terminals.
+            """
+            return not (get_app().output.encoding() or "").lower().startswith("utf")
+
+        def title() -> FormattedText:
+            """
+            Show the active position alongside the selection question when space permits.
+            """
+            question = terminal_text(label)
+            index = "" if inline else f"  {selected + 1} / {len(values)}"
+            space = columns() - get_cwidth(question + index) - 4
+            if space < 3:
+                return FormattedText([("class:question", fill(question, columns()))])
+            rule = "-" if ascii_only() else "─"
+            return FormattedText(
+                [
+                    ("class:edge", rule * 2 + " "),
+                    ("class:question", question),
+                    ("class:edge", " " + rule * space),
+                    ("class:marker", index),
+                ]
+            )
+
         def render() -> FormattedText:
             """
             Render current selection markers and the visible default caption.
@@ -376,7 +487,15 @@ class Prompts:
             FormattedText
                 Styled choice lines for the current selection state.
             """
-            return selector_text(choices, selected, default, inline=inline)
+            return selector_text(
+                choices,
+                selected,
+                default,
+                inline=inline,
+                width=columns(),
+                ascii_only=ascii_only(),
+                branches=branches,
+            )
 
         def detail() -> FormattedText:
             """
@@ -389,7 +508,46 @@ class Prompts:
             """
             assert descriptions is not None
             explanation = terminal_text(descriptions.get(values[selected], ""))
-            return FormattedText([("class:description", "  " + explanation + "\n")])
+            if label == MESSAGES["frontend"]:
+                value = values[selected]
+                if columns() >= 48:
+                    entry = "app.tsx" if value == "react" else "app.ts"
+                    explanation = f"TypeScript  /  resources/js/{entry}"
+                else:
+                    explanation = "TypeScript  /  " + branches.get(value, "")
+            return FormattedText(
+                [
+                    (
+                        "class:hint",
+                        fill(
+                            explanation,
+                            max(3, columns()),
+                            initial_indent="  ",
+                            subsequent_indent="  ",
+                        ),
+                    )
+                ]
+            )
+
+        def navigation() -> FormattedText:
+            """
+            Reflect the actual keyboard range and keep consent separate from navigation.
+            """
+            keys = "Y/N" if inline else f"1-{min(len(choices), 9)}"
+            arrows = "Arrows" if ascii_only() else ("←→" if inline else "↑↓")
+            if columns() < 52:
+                keys = f"{arrows} {keys}   Enter   Ctrl+C"
+                return FormattedText([("class:number", fill(keys, columns()))])
+            return FormattedText(
+                [
+                    ("class:number", f"  {arrows}  {keys}"),
+                    ("class:hint", " choose   "),
+                    ("class:number", "Enter"),
+                    ("class:hint", " accept   "),
+                    ("class:number", "Ctrl+C"),
+                    ("class:hint", " cancel"),
+                ]
+            )
 
         def cursor() -> Point:
             """
@@ -402,32 +560,28 @@ class Prompts:
             """
             return Point(x=2, y=0 if inline else selected)
 
-        control = FormattedTextControl(render, focusable=True, get_cursor_position=cursor)
+        control = FormattedTextControl(
+            render, focusable=True, get_cursor_position=cursor, show_cursor=False
+        )
 
         layout = Layout(
             HSplit(
                 [
-                    Window(
-                        FormattedTextControl(
-                            FormattedText([("class:question", terminal_text(label))])
-                        ),
-                        wrap_lines=True,
-                    ),
-                    Window(height=1),
-                    Window(control, wrap_lines=True),
-                    Window(FormattedTextControl(detail), wrap_lines=True),
-                    Window(
-                        FormattedTextControl(
-                            FormattedText(
-                                [
-                                    (
-                                        "class:hint",
-                                        MESSAGES["confirm_hint" if inline else "navigation"],
-                                    )
-                                ]
+                    Window(FormattedTextControl(title), wrap_lines=True, dont_extend_height=True),
+                    Window(control, wrap_lines=True, dont_extend_height=True),
+                    *(
+                        [
+                            Window(
+                                FormattedTextControl(detail),
+                                wrap_lines=True,
+                                dont_extend_height=True,
                             )
-                        ),
-                        wrap_lines=True,
+                        ]
+                        if descriptions or label == MESSAGES["frontend"]
+                        else []
+                    ),
+                    Window(
+                        FormattedTextControl(navigation), wrap_lines=True, dont_extend_height=True
                     ),
                 ]
             ),

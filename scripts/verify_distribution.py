@@ -4,11 +4,12 @@ import sqlite3
 import tempfile
 from contextlib import closing
 from pathlib import Path
+from zipfile import ZipFile
 from orionis_installer import __version__
 from orionis_installer.configuration import literal_value, read_env
 from orionis_installer.installer import project_python
 from orionis_installer.messages import MESSAGES
-from orionis_installer.models import STACKS, Stack
+from orionis_installer.models import Frontend, InstallationPlan, Stack
 from orionis_installer.prerequisites import Prerequisites, check_prerequisites
 from orionis_installer.processes import Runner, isolated_environment, resolve_executable
 
@@ -55,6 +56,12 @@ def main() -> None:
     checkout = Path(__file__).resolve().parents[1]
     wheel = checkout / "dist" / f"orionis_installer-{__version__}-py3-none-any.whl"
     assert wheel.is_file(), "Build the distribution first with uv build."
+    # Each source branch owns its frontend. A stale overlay must never ship.
+    with ZipFile(wheel) as archive:
+        assert not any(
+            name.startswith("orionis_installer/templates/") for name in archive.namelist()
+        )
+        assert "orionis_installer/py.typed" in archive.namelist()
     # uv run prepends the checkout's .venv to PATH when launching this verifier.
     runner = Runner(environ=isolated_environment(cwd=checkout, excluded_roots=(checkout,)))
     prerequisites = check_prerequisites(runner, cwd=checkout)
@@ -95,15 +102,28 @@ def main() -> None:
         )
         assert f"orionis-installer {__version__}" in version.stdout
         keys = set()
-        for stack in Stack:
+        variants: list[tuple[Stack, Frontend | None]] = [
+            (stack, None) for stack in Stack if stack != Stack.INERTIA
+        ]
+        variants.extend((Stack.INERTIA, frontend) for frontend in Frontend)
+        for stack, frontend in variants:
             with tempfile.TemporaryDirectory(dir=root) as directory:
-                key = verify_application(Path(directory), stack, wheel, uvx, prerequisites, runner)
+                key = verify_application(
+                    Path(directory), stack, frontend, wheel, uvx, prerequisites, runner
+                )
                 assert key not in keys, "Each fresh application must generate its own key."
                 keys.add(key)
+        assert len(keys) == 10, "The release must verify ten distinct installations."
 
 
 def verify_application(
-    root: Path, stack: Stack, wheel: Path, uvx: Path, prerequisites: Prerequisites, runner: Runner
+    root: Path,
+    stack: Stack,
+    frontend: Frontend | None,
+    wheel: Path,
+    uvx: Path,
+    prerequisites: Prerequisites,
+    runner: Runner,
 ) -> str:
     """
     Create one stack from the wheel and exercise its project-local runtime.
@@ -114,6 +134,8 @@ def verify_application(
         Disposable parent directory.
     stack : Stack
         Official skeleton to install.
+    frontend : Frontend or None
+        Official Inertia client, omitted for all other stacks.
     wheel : Path
         Built installer distribution.
     uvx : Path
@@ -129,7 +151,10 @@ def verify_application(
         Generated application key used only to check uniqueness within this run.
     """
     name = f"wheel-{stack.value.replace('_', '-')}"
+    if frontend:
+        name += f"-{frontend.value}"
     project = root / f"{name} with spaces ñ &"
+    plan = InstallationPlan(name, project, stack=stack, frontend=frontend)
     response = runner.run(
         [
             uvx,
@@ -142,6 +167,7 @@ def verify_application(
             name,
             "--stack",
             stack.value,
+            *(["--frontend", frontend.value] if frontend else []),
             "--path",
             project,
             "--no-interaction",
@@ -153,8 +179,10 @@ def verify_application(
         timeout=900,
         check=False,
     )
-    assert response.returncode == 0, f"{stack.value}: {response.stdout} {response.stderr}"
+    assert response.returncode == 0, f"{name}: uvx failed with status {response.returncode}"
     assert (project / ".git").is_dir() and (project / "uv.lock").is_file()  # NOSONAR
+    assert not runner.run([prerequisites.git, "remote"], cwd=project).stdout.strip()
+    assert not runner.run([prerequisites.git, "ls-files", ".env"], cwd=project).stdout.strip()
     application_environment = read_env(project / ".env")
     expected_keys = {"APP_NAME", "APP_KEY", "DB_CONNECTION", "DB_DATABASE", "FILESYSTEM_DISK"}
     if (project / "config" / "mcp.py").is_file():
@@ -170,13 +198,24 @@ def verify_application(
     assert not (project / "env.example").exists()
     assert (project / ".env.reference").is_file()
     assert not (project / ".orionis-install.json").exists()
-    source = STACKS[stack]
+    source = plan.source
+    if frontend:
+        package = json.loads((project / "package.json").read_bytes())
+        adapter = "vue3" if frontend == Frontend.VUE else frontend.value
+        assert f"@inertiajs/{adapter}" in package["dependencies"]
+        assert package["devDependencies"]["@orionis-framework/vite-plugin"] == "1.0.0"
+        assert not (project / "node_modules").exists()
+        assert not (project / "vendor/npm").exists()
+        entry = "resources/js/app.tsx" if frontend == Frontend.REACT else "resources/js/app.ts"
+        assert (project / entry).is_file()
+        assert f'# INERTIA_ENTRY="{entry}"' in (project / ".env.reference").read_text("utf-8")
+
     clone_message = MESSAGES["phase_clone"].format(
         stack=source.label, repository=source.repository, branch=source.branch
     )
     assert "".join(clone_message.split()) in "".join(response.stdout.split())
     database = project / Path(literal_value(application_environment["DB_DATABASE"]))
-    if stack in (Stack.MASTER, Stack.SSR):
+    if stack in (Stack.MASTER, Stack.SSR, Stack.INERTIA):
         assert database.is_relative_to(project) and database.is_file()
         with closing(sqlite3.connect(database)) as connection:
             tables = {
@@ -204,16 +243,16 @@ def verify_application(
     assert Path(runtime["package"]).is_relative_to(project / ".venv")
     assert runtime["python"].startswith("3.14.")
     runner.run([prerequisites.uv, "lock", "--check"], cwd=project)
-    for command in ([prerequisites.uv, "run", "orionis"], [python, "reactor"]):
+    for command in ((prerequisites.uv, "run", "--no-sync", "orionis"), (python, "reactor")):
         tests = runner.run([*command, "tests"], cwd=project)
-        assert "PASSED" in tests.stdout, f"{stack.value}: {command[-1]} ran no sample tests"
+        assert "PASSED" in tests.stdout, f"{name}: {command[-1]} ran no sample tests"
     ignored = runner.run(
         [prerequisites.git, "check-ignore", "--no-index", ".env", ".venv/", "uv.lock"],
         cwd=project,
     ).stdout.splitlines()
     assert ".env" in ignored and ".venv/" in ignored and "uv.lock" not in ignored
     print(
-        f"{stack.value}: Python {runtime['python']}, Orionis {runtime['orionis']}; "
+        f"{name}: Python {runtime['python']}, Orionis {runtime['orionis']}; "
         "verified venv, dotenv, key, lockfile, migrations and tests via both app entry points.",
         flush=True,
     )

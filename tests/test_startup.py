@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 from orionis_installer import __version__
 from orionis_installer.cli import app
 from orionis_installer.exceptions import ValidationError
-from orionis_installer.models import STACKS, Database, InstallationPlan, Storage
+from orionis_installer.models import SKELETONS, Database, InstallationPlan, Storage
 
 
 def test_ui_does_not_import_prompt_toolkit() -> None:
@@ -147,9 +147,9 @@ ConvertTo-Json -InputObject $clones.ToArray() -Depth 3 -Compress
             source.branch,
             "--no-recurse-submodules",
             source.repository,
-            str(tmp_path / stack.value),
+            str(tmp_path / stack),
         ]
-        for stack, source in STACKS.items()
+        for stack, source in SKELETONS.items()
     ]
 
 

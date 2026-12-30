@@ -30,6 +30,7 @@ from orionis_installer.models import (
     DEFAULT_STACK,
     STACKS,
     Database,
+    Frontend,
     InstallationPlan,
     InstallationResult,
     PostInstallOptions,
@@ -46,7 +47,7 @@ from orionis_installer.post_install import (
 )
 from orionis_installer.prerequisites import Prerequisites, verify_python
 from orionis_installer.processes import Runner, isolated_environment, resolve_executable
-from orionis_installer.skeleton import publish, staging_destination
+from orionis_installer.skeleton import _client_files, publish, staging_destination
 from orionis_installer.ui import UI, terminal_choice
 from orionis_installer.ui.messages import STACK_CHOICES
 from orionis_installer.ui.output import (
@@ -670,6 +671,7 @@ def test_public_constants_and_validation() -> None:
         "slim_mcp": "slim_mcp_1.x",
         "slim_worker": "slim_worker_1.x",
         "slim_realtime": "slim_realtime_1.x",
+        "inertia": "inertia_1.x",
     }
     assert {stack.value: source.branch for stack, source in STACKS.items()} == expected
     assert set(STACKS) == set(Stack)
@@ -745,6 +747,38 @@ def test_offline_cli_installation(tmp_path: Path, failure: str | None, stack: st
             staging = Path(argv[-1])
             for name in ("config", "bootstrap", "database", ".git"):
                 (staging / name).mkdir()
+            if selected == Stack.INERTIA:
+                for file in (
+                    *_client_files(Frontend.VUE),
+                    "resources/js/ui.ts",
+                    "resources/css/app.css",
+                    "resources/css/orionis.svg",
+                    "resources/views/app.html",
+                    "config/inertia.py",
+                ):
+                    (staging / file).parent.mkdir(parents=True, exist_ok=True)
+                    (staging / file).touch()
+                package = {
+                    "private": True,
+                    "dependencies": {"@inertiajs/vue3": "3.12.0", "vue": "3.5.46"},
+                    "devDependencies": {"@orionis-framework/vite-plugin": "1.0.0"},
+                }
+                packages = {
+                    f"node_modules/{key}": {
+                        "version": version,
+                        "resolved": (
+                            f"https://registry.npmjs.org/{key}/-/"
+                            f"{key.rsplit('/', 1)[-1]}-{version}.tgz"
+                        ),
+                        "integrity": "sha512-" + "A" * 86 + "==",
+                    }
+                    for key, version in (
+                        package["dependencies"] | package["devDependencies"]
+                    ).items()
+                }
+                lock = {"lockfileVersion": 3, "packages": {"": package, **packages}}
+                (staging / "package.json").write_text(json.dumps(package), encoding="utf-8")
+                (staging / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
             for name in ("reactor", "bootstrap/app.py", ".gitignore"):
                 (staging / name).write_text("", encoding="utf-8")
             (staging / "pyproject.toml").write_text(
@@ -772,7 +806,9 @@ def test_offline_cli_installation(tmp_path: Path, failure: str | None, stack: st
         elif argv[1] == "symbolic-ref":
             output = f"refs/heads/{source.branch}"
         elif argv[1] == "rev-parse":
-            output = "a" * 40
+            output = ("a" * 40 + "\n") * 2
+        elif argv[1] == "ls-files":
+            output = "100644 " + "a" * 40 + " 0\tpyproject.toml\0"
         elif argv[1] == "lock":
             assert tuple(argv[2:]) == ("--python", prerequisites.python)
             if failure == "lock":
@@ -790,7 +826,7 @@ def test_offline_cli_installation(tmp_path: Path, failure: str | None, stack: st
             output = json.dumps(
                 {
                     "python": "3.14.0",
-                    "version": "1.5.0",
+                    "version": "1.24.0" if selected == Stack.INERTIA else "1.5.0",
                     "prefix": str(cwd / ".venv"),
                     "extras": [],
                     "requirements": [],
@@ -839,6 +875,14 @@ def test_offline_cli_installation(tmp_path: Path, failure: str | None, stack: st
     assert response.exit_code == (1 if failure else 0), response.output
     assert source.label in response.output
     assert source.branch in response.output
+    if selected == Stack.INERTIA and not failure:
+        assert (destination / "resources/js/app.ts").is_file()
+        assert not (destination / "clients").exists()
+        assert "INERTIA_DEV_ORIGIN" not in (destination / ".env").read_text(encoding="utf-8")
+        assert "Node 24" in response.output
+        assert "uv run orionis serve" in response.output
+        assert "npm ci" not in response.output
+        assert "npm run" not in response.output
     assert not list(tmp_path.glob(".*.orionis-*"))
     if failure == "lock":
         assert not destination.exists()

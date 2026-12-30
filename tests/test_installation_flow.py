@@ -79,7 +79,7 @@ def test_stack_migrations_do_not_execute_seeders(tmp_path: Path, stack: Stack) -
             no_interaction=True,
         )
     expected = [] if stack == Stack.SLIM_REALTIME else ["migrate"]
-    if stack in {Stack.MASTER, Stack.SSR}:
+    if stack in {Stack.MASTER, Stack.SSR, Stack.INERTIA}:
         expected.append("auth:migrate")
     if stack == Stack.SLIM_WORKER:
         expected.append("queue:migrate")

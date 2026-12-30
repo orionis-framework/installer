@@ -64,7 +64,7 @@ MESSAGES: dict[str, str] = {
     ),
     "framework_marker_unsupported": "The Orionis marker excludes Python 3.14 on this platform.",
     "skeleton_dependency_redirect": (
-        "The skeleton must not redirect dependencies to workspaces or sources."
+        "Use registry dependencies without custom indexes, sources or build backends."
     ),
     "manifest_incompatible": "pyproject.toml does not satisfy the application contract.",
     "environment_example_ambiguous": (
@@ -84,9 +84,10 @@ MESSAGES: dict[str, str] = {
     "oracle_service_unsupported": "The skeleton cannot represent DB_SERVICE_NAME for Oracle.",
     "staging_redirect": "The staging directory contains a redirection.",
     "skeleton_redirect": "The skeleton contains links or junctions; clone rejected.",
+    "skeleton_file_unsafe": "Only regular project files and directories are permitted.",
     "skeleton_files_missing": "The skeleton lacks files required by the contract.",
     "skeleton_runtime_distributed": (
-        "The skeleton must not distribute .venv or an operational .env."
+        "The skeleton contains runtime files, a prebuilt environment or unsafe tool settings."
     ),
     "cleanup_staging_redirect": "A staging directory replaced by a link will not be removed.",
     "cleanup_staging_replaced": (
@@ -104,7 +105,7 @@ MESSAGES: dict[str, str] = {
     "publication_staging_redirect": (
         "The staging directory contains a new redirection; publication stopped."
     ),
-    "skeleton_revision_invalid": "Git did not return a valid provenance SHA.",
+    "skeleton_revision_invalid": "The checkout does not match the selected remote branch revision.",
     "source_branch_invalid": (
         "The skeleton must check out the selected Git branch '{branch}'; "
         "a tag or a different branch cannot provide its provenance."
@@ -117,7 +118,9 @@ MESSAGES: dict[str, str] = {
     "state_failed": "failed",
     "state_cancelled": "cancelled",
     "plan_drivers_invalid": "The plan requires valid storage and database choices.",
-    "plan_stack_invalid": "Choose a configured application stack: blank or ssr.",
+    "plan_stack_invalid": "Choose a configured application stack.",
+    "plan_frontend_invalid": "Use --frontend vue, react or svelte only with --stack inertia.",
+    "inertia_client_invalid": "The selected Inertia files or npm lock are inconsistent.",
     "skeleton_source_invalid": (
         "Stack sources require clean metadata, a credential-free HTTPS repository, "
         "and a valid explicit Git branch."

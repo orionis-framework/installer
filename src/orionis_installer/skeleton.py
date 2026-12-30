@@ -1,4 +1,6 @@
+import json
 import os
+import re
 import shutil
 import stat
 import tempfile
@@ -13,10 +15,31 @@ from orionis_installer.exceptions import (
     ValidationError,
 )
 from orionis_installer.messages import MESSAGES
-from orionis_installer.models import DEFAULT_STACK, STACKS, SkeletonSource
+from orionis_installer.models import (
+    DEFAULT_STACK,
+    SKELETONS,
+    STACKS,
+    Frontend,
+    SkeletonSource,
+)
+from orionis_installer.processes import Runner
 from orionis_installer.validation import is_redirect, validate_destination
 
 WINDOWS_LOCK_ATTEMPTS = 5
+_CLIENT_MANIFESTS = ("package.json", "package-lock.json", "tsconfig.json", "vite.config.ts")
+_CLIENT_PAGES = (
+    "Error",
+    "ForgotPassword",
+    "Home",
+    "Login",
+    "Profile",
+    "Register",
+    "ResetPassword",
+    "Roles",
+    "Users",
+    "VerifyEmail",
+    "Welcome",
+)
 
 
 def wait_for_windows_lock(error: PermissionError, attempt: int) -> None:
@@ -40,6 +63,13 @@ def wait_for_windows_lock(error: PermissionError, attempt: int) -> None:
     time.sleep(0.1 * 2**attempt)
 
 
+def _walk_error(error: OSError) -> None:
+    """
+    Fail closed when a directory cannot be inspected before use or removal.
+    """
+    raise error
+
+
 def validate_tree(root: Path, *, configured: bool = False) -> None:
     """
     Validate required skeleton files and reject filesystem redirections.
@@ -58,10 +88,16 @@ def validate_tree(root: Path, *, configured: bool = False) -> None:
     """
     if is_redirect(root):
         raise CompatibilityError(MESSAGES["staging_redirect"])
-    for current, dirs, files in os.walk(root, followlinks=False):
+    for current, dirs, files in os.walk(root, followlinks=False, onerror=_walk_error):
         for name in (*dirs, *files):
-            if is_redirect(Path(current) / name):
+            entry = Path(current) / name
+            if is_redirect(entry):
                 raise CompatibilityError(MESSAGES["skeleton_redirect"])
+            info = entry.lstat()
+            if not stat.S_ISDIR(info.st_mode) and (
+                not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            ):
+                raise CompatibilityError(MESSAGES["skeleton_file_unsafe"])
     required = (
         "pyproject.toml",
         "reactor",
@@ -70,7 +106,10 @@ def validate_tree(root: Path, *, configured: bool = False) -> None:
     )
     if any(not (root / name).is_file() for name in required):
         raise CompatibilityError(MESSAGES["skeleton_files_missing"])
-    if (root / ".venv").exists() or (not configured and (root / ".env").exists()):
+    forbidden = {".venv", ".npmrc", "uv.toml", ".gitmodules", "node_modules"}
+    if not configured:
+        forbidden.update((".env", "uv.lock"))
+    if any((root / name).exists() for name in forbidden):
         raise CompatibilityError(MESSAGES["skeleton_runtime_distributed"])
 
 
@@ -125,12 +164,144 @@ def remove_owned_tree(root: Path, *, identity: tuple[int, int] | None = None) ->
     info = root.lstat()
     if identity is not None and (info.st_dev, info.st_ino) != identity:
         raise ValidationError(MESSAGES["cleanup_staging_replaced"])
-    for current, dirs, files in os.walk(root, followlinks=False):
+    for current, dirs, files in os.walk(root, followlinks=False, onerror=_walk_error):
         for name in (*dirs, *files):
             node = Path(current) / name
             if is_redirect(node):
                 raise ValidationError(MESSAGES["cleanup_tree_redirect"])
     shutil.rmtree(root, onexc=_remove_readonly)
+
+
+def _client_files(frontend: Frontend) -> tuple[str, ...]:
+    """
+    List only the files owned by an official frontend adapter.
+
+    Parameters
+    ----------
+    frontend : Frontend
+        Adapter whose entry point and pages are required.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Project-relative paths shared by the template and the destination.
+    """
+    extension = {Frontend.VUE: "vue", Frontend.REACT: "tsx", Frontend.SVELTE: "svelte"}[frontend]
+    entry = "app.tsx" if frontend == Frontend.REACT else "app.ts"
+    return (
+        *_CLIENT_MANIFESTS,
+        f"resources/js/{entry}",
+        f"resources/js/Components/Icon.{extension}",
+        f"resources/js/Components/AccountField.{extension}",
+        f"resources/js/Components/NewPasswordFields.{extension}",
+        f"resources/js/Layouts/AppLayout.{extension}",
+        *(f"resources/js/Pages/{page}.{extension}" for page in _CLIENT_PAGES),
+    )
+
+
+def _locked_packages(package: dict, lock: dict, frontend: Frontend) -> bool:
+    """
+    Match the selected adapter and the registry dependencies in both npm manifests.
+    """
+    if lock.get("lockfileVersion") != 3 or not isinstance(lock.get("packages"), dict):
+        return False
+    packages = lock["packages"]
+    root = packages.get("")
+    if not isinstance(root, dict) or package.get("private") is not True:
+        return False
+    for key in ("dependencies", "devDependencies"):
+        if not isinstance(package.get(key), dict) or root.get(key) != package[key]:
+            return False
+    adapters = {
+        Frontend.VUE: "@inertiajs/vue3",
+        Frontend.REACT: "@inertiajs/react",
+        Frontend.SVELTE: "@inertiajs/svelte",
+    }
+    dependencies = package["dependencies"]
+    dev = package["devDependencies"]
+    plugin = "@orionis-framework/vite-plugin"
+    scripts = package.get("scripts", {})
+    if (
+        frontend.value not in dependencies
+        or set(adapters.values()).intersection(dependencies) != {adapters[frontend]}
+        or plugin not in dev
+        or set(dependencies).intersection(dev)
+        or not isinstance(scripts, dict)
+        or set(scripts) - {"build", "build:ssr", "dev", "check"}
+        or {"workspaces", "overrides", "optionalDependencies"}.intersection(package)
+    ):
+        return False
+    for name, version in (dependencies | dev).items():
+        entry = packages.get(f"node_modules/{name}")
+        if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+            return False
+        tarball = f"{name.rsplit('/', 1)[-1]}-{version}.tgz"
+        if (
+            not isinstance(entry, dict)
+            or entry.get("version") != version
+            or entry.get("resolved") != f"https://registry.npmjs.org/{name}/-/{tarball}"
+        ):
+            return False
+    for path, item in packages.items():
+        if not path:
+            continue
+        if not isinstance(item, dict) or item.get("link"):
+            return False
+        url, digest = item.get("resolved"), item.get("integrity")
+        if (
+            not isinstance(url, str)
+            or not url.startswith("https://registry.npmjs.org/")
+            or not isinstance(digest, str)
+            or not re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", digest)
+        ):
+            return False
+    return True
+
+
+def validate_inertia_client(staging: Path, frontend: Frontend) -> None:
+    """
+    Check a branch's native client without editing files or running JavaScript.
+
+    Parameters
+    ----------
+    staging : Path
+        Owned checkout from the selected official branch.
+    frontend : Frontend
+        Expected Inertia adapter and TypeScript entry point.
+
+    Raises
+    ------
+    CompatibilityError
+        If the client is incomplete, mixed or inconsistent with its npm lock.
+    """
+    validate_tree(staging)
+    required = (
+        *_client_files(frontend),
+        "config/inertia.py",
+        "resources/css/app.css",
+        "resources/css/orionis.svg",
+        "resources/js/ui.ts",
+        "resources/views/app.html",
+    )
+    error = MESSAGES["inertia_client_invalid"]
+    if not all((staging / name).is_file() for name in required):
+        raise CompatibilityError(error)
+    other_entries = {
+        name for other in Frontend if other != frontend for name in _client_files(other)
+    }.difference(required)
+    if any((staging / name).exists() for name in other_entries):
+        raise CompatibilityError(error)
+    try:
+        package = json.loads((staging / "package.json").read_bytes())
+        lock = json.loads((staging / "package-lock.json").read_bytes())
+    except (ValueError, RecursionError) as exc:
+        raise CompatibilityError(error) from exc
+    if (
+        not isinstance(package, dict)
+        or not isinstance(lock, dict)
+        or not _locked_packages(package, lock, frontend)
+    ):
+        raise CompatibilityError(error)
 
 
 def _cancelled_cleanup_message(
@@ -264,8 +435,11 @@ def _publish_entry(child: Path, destination: Path, identity: tuple[int, int]) ->
             raise ValidationError(MESSAGES["publication_ancestor_redirect"])
         if is_redirect(child):
             raise CompatibilityError(MESSAGES["publication_staging_redirect"])
+        target = destination / child.name
+        if os.path.lexists(target):
+            raise ValidationError(MESSAGES["destination_race"])
         try:
-            child.rename(destination / child.name)
+            child.rename(target)
         except PermissionError as exc:
             wait_for_windows_lock(exc, attempt)
         else:
@@ -299,7 +473,7 @@ def publish(
     validate_destination(destination)
     validate_tree(staging, configured=True)
     try:
-        destination.mkdir()
+        destination.mkdir(mode=0o700)
     except FileExistsError as exc:
         raise ValidationError(MESSAGES["destination_race"]) from exc
     info = destination.lstat()
@@ -312,7 +486,7 @@ def publish(
 
 
 def clone_skeleton(
-    staging: Path, git: Path, runner: object, *, source: SkeletonSource | None = None
+    staging: Path, git: Path, runner: Runner, *, source: SkeletonSource | None = None
 ) -> str:
     """
     Clone the selected stack's exact branch and preserve its provenance SHA.
@@ -323,7 +497,7 @@ def clone_skeleton(
         Empty owned sibling directory receiving the clone.
     git : Path
         Trusted native Git executable.
-    runner : object
+    runner : Runner
         Process component exposing the isolated run interface.
     source : SkeletonSource or None, optional
         Catalog source to clone, defaulting to the Blank stack.
@@ -341,7 +515,9 @@ def clone_skeleton(
         If cloning the selected branch or reading its revision fails.
     """
     source = STACKS[DEFAULT_STACK] if source is None else source
-    runner.run(  # type: ignore[attr-defined]
+    if source not in SKELETONS.values():
+        raise ValidationError(MESSAGES["skeleton_source_invalid"])
+    runner.run(
         [
             git,
             "clone",
@@ -351,6 +527,10 @@ def clone_skeleton(
             "--branch",
             source.branch,
             "--no-recurse-submodules",
+            "--no-tags",
+            "--config",
+            "core.symlinks=false",
+            "--",
             source.repository,
             staging,
         ],
@@ -361,7 +541,7 @@ def clone_skeleton(
     # Git's --branch also accepts tags. Require the selected local branch before
     # recording provenance, because a tag checkout leaves HEAD detached.
     try:
-        branch = runner.run(  # type: ignore[attr-defined]
+        branch = runner.run(
             [git, "symbolic-ref", "--quiet", "HEAD"], cwd=staging, timeout=15
         ).stdout.strip()
     except ProcessError as exc:
@@ -370,10 +550,24 @@ def clone_skeleton(
         ) from exc
     if branch != f"refs/heads/{source.branch}":
         raise CompatibilityError(MESSAGES["source_branch_invalid"].format(branch=source.branch))
-    revision = runner.run(  # type: ignore[attr-defined]
-        [git, "rev-parse", "HEAD"], cwd=staging, timeout=15
-    ).stdout.strip()
-    if len(revision) != 40 or any(c not in "0123456789abcdef" for c in revision):
+    revisions = runner.run(
+        [git, "rev-parse", "HEAD", f"refs/remotes/origin/{source.branch}"],
+        cwd=staging,
+        timeout=15,
+    ).stdout.splitlines()
+    if (
+        len(revisions) != 2
+        or revisions[0] != revisions[1]
+        or not re.fullmatch(r"[0-9a-f]{40}", revisions[0])
+    ):
         raise CompatibilityError(MESSAGES["skeleton_revision_invalid"])
+    # Inspect index modes even when Git has materialized symlinks as plain files.
+    modes = (
+        runner.run([git, "ls-files", "--stage", "-z"], cwd=staging, timeout=15)
+        .stdout.rstrip("\0")
+        .split("\0")
+    )
+    if any(not entry.startswith(("100644 ", "100755 ")) for entry in modes):
+        raise CompatibilityError(MESSAGES["skeleton_file_unsafe"])
     remove_owned_tree(staging / ".git")
-    return revision
+    return revisions[0]

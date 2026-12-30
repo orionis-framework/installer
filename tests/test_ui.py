@@ -7,12 +7,21 @@ from pathlib import Path
 from unittest.mock import patch
 import pytest
 from prompt_toolkit.application import create_app_session
+from prompt_toolkit.data_structures import Size
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
-from orionis_installer.models import InstallationPlan, InstallationResult, Stack, State
+from prompt_toolkit.utils import get_cwidth
+from orionis_installer.models import (
+    INERTIA_SOURCES,
+    Frontend,
+    InstallationPlan,
+    InstallationResult,
+    Stack,
+    State,
+)
 from orionis_installer.ui import UI
-from orionis_installer.ui.messages import STACK_CHOICES
-from orionis_installer.ui.prompts import Prompts
+from orionis_installer.ui.messages import MESSAGES, STACK_CHOICES
+from orionis_installer.ui.prompts import Prompts, selector_text
 
 
 class EncodedStream(io.StringIO):
@@ -106,6 +115,95 @@ def test_number_shortcuts_reach_every_stack() -> None:
         for number, (value, _) in enumerate(STACK_CHOICES, start=1):
             pipe.send_text(str(number) + "\r")
             assert prompts.select("Stack", STACK_CHOICES, "blank") == value
+
+
+@pytest.mark.parametrize(
+    "width, encoding", [(24, "ascii"), (40, "utf-8"), (80, "utf-8"), (104, "ascii")]
+)
+def test_interactive_frontend_menu(width: int, encoding: str) -> None:
+    """
+    Render the actual selector using a small terminal or a wide branch catalog.
+    """
+    choices = [(item.value, item.value.title()) for item in Frontend]
+    output = DummyOutput()
+    with (
+        patch.object(output, "get_size", return_value=Size(rows=15, columns=width)),
+        patch.object(output, "encoding", return_value=encoding),
+        patch.object(output, "write") as write,
+        create_pipe_input() as pipe,
+        create_app_session(input=pipe, output=output),
+    ):
+        pipe.send_text("3\r")
+        assert Prompts(no_color=True).select(MESSAGES["frontend"], choices, "vue") == "svelte"
+    rendered = "".join(call.args[0] for call in write.call_args_list)
+    rendered.encode(encoding)
+    assert "Vue" in rendered and "React" in rendered and "Svelte" in rendered
+    assert "Enter" in rendered and "Ctrl+C" in rendered
+    if width >= 80:
+        assert all(source.branch in rendered for source in INERTIA_SOURCES.values())
+        assert "resources/js/app.ts" in rendered
+    else:
+        assert "inertia_1.x" in rendered
+
+
+@pytest.mark.parametrize("shortcut", ["Y", "N", "y", "n"])
+def test_confirmation_requires_explicit_enter(shortcut: str) -> None:
+    """
+    Handle either case of the displayed choice without accepting on keypress.
+    """
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+        prompts = Prompts(no_color=True)
+        chosen = shortcut.lower() == "y"
+        pipe.send_text(shortcut + "\r")
+        assert prompts.confirm("Continue?", not chosen) is chosen
+        pipe.send_text(shortcut + "\x03")
+        with pytest.raises(KeyboardInterrupt):
+            prompts.confirm("Continue?", not chosen)
+
+
+def test_branch_alignment_and_terminal_safety() -> None:
+    """
+    Align branch metadata beside wide captions and drop terminal commands.
+    """
+    fragments = selector_text(
+        [("a", "测试"), ("b", "Beta\x1b]52;c;never-print\x07")],
+        1,
+        "a",
+        width=56,
+        branches={"a": "first", "b": "second\x1b[2J"},
+    )
+    text = "".join(chunk for _, chunk in fragments)
+    assert "never-print" not in text and "\x1b" not in text
+    first, second = text.splitlines()
+    assert get_cwidth(first.split("first")[0]) == get_cwidth(second.split("second")[0])
+    assert get_cwidth(second) == 56
+    assert "❯" in second and "(default)" in first
+
+
+@pytest.mark.parametrize("frontend", list(Frontend))
+def test_inertia_summary_and_launch(tmp_path: Path, frontend: Frontend) -> None:
+    """
+    Identify the selected branch before installation and offer Vite in development.
+    """
+    stream = EncodedStream("utf-8")
+    ui = UI(file=stream, width=80, no_color=True)
+    plan = InstallationPlan("site", tmp_path, stack=Stack.INERTIA, frontend=frontend)
+    ui.banner()
+    ui.section(MESSAGES["section_application"])
+    ui.summary(plan)
+    review = stream.getvalue()
+    assert "10 official templates" in review
+    assert "█▀▀█" in review and "[01  Application]" in review
+    assert frontend.value.title() in review and plan.source.branch in review
+    assert "\x1b" not in review
+    ui.final(
+        InstallationResult(
+            plan, creation=State.COMPLETED, published=True, migrations=State.COMPLETED
+        )
+    )
+    launch = stream.getvalue()[len(review) :]
+    assert plan.source.branch in launch and "Node 24" in launch
+    assert "uv run orionis serve --hot" in launch
 
 
 @pytest.mark.parametrize("cancel_key, failure", [("\x03", KeyboardInterrupt), ("\x04", EOFError)])

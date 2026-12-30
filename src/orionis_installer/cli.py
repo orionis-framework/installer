@@ -10,6 +10,7 @@ from orionis_installer.models import (
     DEFAULT_STACK,
     STACKS,
     Database,
+    Frontend,
     InstallationPlan,
     PostInstallOptions,
     Stack,
@@ -121,6 +122,8 @@ class _NewCommand:
         Application name; omission prompts or uses ``orionis-app``.
     stack : Stack or None, optional
         Skeleton source; omission prompts or uses ``DEFAULT_STACK``.
+    frontend : Frontend or None, optional
+        Choose an Inertia client. Non-interactive Inertia projects default to Vue.
     path : Path or None, optional
         Project destination; omission uses the named folder in the current directory.
     description : str or None, optional
@@ -163,6 +166,15 @@ class _NewCommand:
         Stack | None,
         typer.Option(
             "--stack", case_sensitive=False, help=CLI_HELP["stack"], rich_help_panel="Application"
+        ),
+    ] = None
+    frontend: Annotated[
+        Frontend | None,
+        typer.Option(
+            "--frontend",
+            case_sensitive=False,
+            help=CLI_HELP["frontend"],
+            rich_help_panel="Application",
         ),
     ] = None
     path: Annotated[
@@ -272,8 +284,6 @@ def _run_new(command: _NewCommand) -> None:
     try:
         if not command.no_interaction:
             ui.requireTty()
-        runner = Runner()
-        prerequisites = check_prerequisites(runner, cwd=Path.cwd(), announce=ui.message)
         ui.banner()
         if not command.no_interaction:
             _prompt_application(command, ui)
@@ -286,6 +296,9 @@ def _run_new(command: _NewCommand) -> None:
         if not command.no_interaction and not ui.confirm(MESSAGES["confirm"], default=True):
             ui.message(MESSAGES["not_confirmed"])
             raise typer.Exit(0)
+        # Finding Python may trigger a download. Wait for a valid, confirmed plan.
+        runner = Runner()
+        prerequisites = check_prerequisites(runner, cwd=Path.cwd(), announce=ui.message)
         ui.message(MESSAGES["installing"])
         with ui.progress() as progress:
             result = Installer(plan, prerequisites, runner, on_step=progress.step).install()
@@ -336,6 +349,14 @@ def _prompt_application(command: _NewCommand, ui: UI) -> None:
                 STACK_CHOICES,
                 DEFAULT_STACK.value,
                 descriptions={key.value: source.description for key, source in STACKS.items()},
+            )
+        )
+    if command.stack == Stack.INERTIA and command.frontend is None:
+        command.frontend = Frontend(
+            ui.select(
+                MESSAGES["frontend"],
+                [(adapter.value, adapter.value.title()) for adapter in Frontend],
+                Frontend.VUE.value,
             )
         )
     if command.name is None:
@@ -420,6 +441,7 @@ def _build_plan(command: _NewCommand) -> InstallationPlan:
         author_name=command.author_name or None,
         author_email=command.author_email or None,
         stack=command.stack or DEFAULT_STACK,
+        frontend=command.frontend,
         storage=command.storage or Storage.LOCAL,
         database=command.database or Database.SQLITE,
         default_storage=command.default_storage,

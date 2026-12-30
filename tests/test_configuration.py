@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 import pytest
 from dotenv import dotenv_values
+from packaging.specifiers import SpecifierSet
 
 from orionis_installer.configuration import (
     PORTS,
@@ -68,9 +69,11 @@ def test_manifest_driver_extras(
 
     assert plan.extras == tuple(sorted(expected))
     assert requirement.extras == expected
-    assert str(requirement) == (
-        "orionis" + (f"[{','.join(sorted(expected))}]" if expected else "") + ">=0.932.0"
-    )
+    assert requirement.name == "orionis"
+    constraints = SpecifierSet(">=0.932.0")
+    if plan.stack == Stack.INERTIA:
+        constraints &= SpecifierSet(">=1.24.0,<2.0")
+    assert requirement.specifier == constraints
 
 
 @pytest.mark.parametrize("database_directory", [False, True])
@@ -319,9 +322,9 @@ def test_reference_only_skeleton_generates_the_application_environment(
 
 
 @pytest.mark.parametrize("stack", list(Stack))
-def test_mcp_origin_policy_ignores_the_reference_example(tmp_path: Path, stack: Stack) -> None:
+def test_optional_origins_ignore_the_reference_example(tmp_path: Path, stack: Stack) -> None:
     """
-    Keep a reference origin out of new projects and require an explicit opt-in for MCP.
+    Require explicit opt-in for MCP browser origins and the Vite dev server.
 
     Parameters
     ----------
@@ -330,7 +333,7 @@ def test_mcp_origin_policy_ignores_the_reference_example(tmp_path: Path, stack: 
     stack : Stack
         Official skeleton used to create a project with SQLite and S3.
     """
-    has_mcp = stack in {Stack.BLANK, Stack.MASTER, Stack.SLIM_MCP}
+    has_mcp = stack in {Stack.BLANK, Stack.MASTER, Stack.SLIM_MCP, Stack.INERTIA}
     if has_mcp:
         (tmp_path / "config").mkdir()
         (tmp_path / "config" / "mcp.py").touch()
@@ -338,6 +341,7 @@ def test_mcp_origin_policy_ignores_the_reference_example(tmp_path: Path, stack: 
     contents = (
         b"APP_NAME=template\nAPP_KEY=\n"
         b"""CORS_ALLOW_ORIGINS="list:['https://reference.example.invalid']"\n"""
+        b'INERTIA_DEV_ORIGIN="http://127.0.0.1:5173"\n'
         b"S3_KEY=reference-canary\n"
     )
     reference.write_bytes(contents)

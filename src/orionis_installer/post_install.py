@@ -323,7 +323,7 @@ def migration_commands(result: InstallationResult) -> tuple[str, ...]:
         or (result.plan.path / "database" / "migrations").is_dir()
     ):
         commands.append("migrate")
-    if result.plan.stack in {Stack.MASTER, Stack.SSR}:
+    if result.plan.stack in {Stack.MASTER, Stack.SSR, Stack.INERTIA}:
         commands.append("auth:migrate")
     values = read_env(result.plan.path / ".env")
     values.setdefault("QUEUE_CONNECTION", result.queue_connection)

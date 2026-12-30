@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1122 660.0" role="img" aria-labelledby="title desc" width="1122" height="660">
+<title id="title">Orionis Installer — React installation plan</title>
+<desc id="desc">Preview of the atlas project with React, Inertia, SQLite, and local storage. The installer selects inertia_react_1.x before creating any files.</desc>
+<style>text{font:20px ui-monospace,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace}.i-title{font:600 18px system-ui,sans-serif}.i-r1 { fill: #dceafb }
+.i-r2 { fill: #476886 }
+.i-r3 { fill: #60e1ff;font-weight: bold }
+.i-r4 { fill: #78aaff;font-weight: bold }
+.i-r5 { fill: #ffce64;font-weight: bold }
+.i-r6 { fill: #dceafb;font-weight: bold }
+.i-r7 { fill: #ffce64 }
+.i-r8 { fill: #97aec9 }
+.i-r9 { fill: #78aaff }</style>
+<rect fill="#081523" stroke="#476886" stroke-width="1" x="1" y="1" width="1120" height="658" rx="8"/>
+<text class="i-title" fill="#dceafb" text-anchor="middle" x="560" y="27">Orionis&#160;Installer</text>
+<g transform="translate(26,22)">
+<circle cx="0" cy="0" r="7" fill="#ff5f57"/>
+<circle cx="22" cy="0" r="7" fill="#febc2e"/>
+<circle cx="44" cy="0" r="7" fill="#28c840"/>
+</g>
+<g transform="translate(9 41)">
+<text class="i-r6" x="228" y="166.4" textLength="108" lengthAdjust="spacingAndGlyphs">Installer</text>
+<text class="i-r7" x="348" y="166.4" textLength="72" lengthAdjust="spacingAndGlyphs">v1.4.0</text>
+<text class="i-r2" x="444" y="166.4" textLength="12" lengthAdjust="spacingAndGlyphs">·</text>
+<text class="i-r8" x="480" y="166.4" textLength="216" lengthAdjust="spacingAndGlyphs">Python&#160;3.14&#160;&#160;·&#160;&#160;uv</text>
+<text class="i-r9" x="228" y="190.8" textLength="252" lengthAdjust="spacingAndGlyphs">10&#160;official&#160;templates</text>
+<text class="i-r3" x="36" y="264" textLength="204" lengthAdjust="spacingAndGlyphs">Installation&#160;plan</text>
+<text class="i-r8" x="36" y="312.8" textLength="132" lengthAdjust="spacingAndGlyphs">Application</text>
+<text class="i-r6" x="192" y="312.8" textLength="60" lengthAdjust="spacingAndGlyphs">atlas</text>
+<text class="i-r8" x="36" y="337.2" textLength="132" lengthAdjust="spacingAndGlyphs">Description</text>
+<text class="i-r1" x="192" y="337.2" textLength="600" lengthAdjust="spacingAndGlyphs">A&#160;modern&#160;application&#160;built&#160;with&#160;Orionis&#160;Framework.</text>
+<text class="i-r3" x="36" y="386" textLength="180" lengthAdjust="spacingAndGlyphs">STACK&#160;&amp;&#160;RUNTIME</text>
+<text class="i-r3" x="552" y="386" textLength="216" lengthAdjust="spacingAndGlyphs">SERVICES&#160;&amp;&#160;DRIVERS</text>
+<text class="i-r8" x="36" y="410.4" textLength="60" lengthAdjust="spacingAndGlyphs">Stack</text>
+<text class="i-r1" x="156" y="410.4" textLength="84" lengthAdjust="spacingAndGlyphs">Inertia</text>
+<text class="i-r8" x="552" y="410.4" textLength="144" lengthAdjust="spacingAndGlyphs">Default&#160;disk</text>
+<text class="i-r1" x="792" y="410.4" textLength="60" lengthAdjust="spacingAndGlyphs">Local</text>
+<text class="i-r8" x="36" y="434.8" textLength="96" lengthAdjust="spacingAndGlyphs">Frontend</text>
+<text class="i-r1" x="156" y="434.8" textLength="60" lengthAdjust="spacingAndGlyphs">React</text>
+<text class="i-r8" x="552" y="434.8" textLength="216" lengthAdjust="spacingAndGlyphs">Default&#160;connection</text>
+<text class="i-r1" x="792" y="434.8" textLength="72" lengthAdjust="spacingAndGlyphs">SQLite</text>
+<text class="i-r8" x="36" y="459.2" textLength="72" lengthAdjust="spacingAndGlyphs">Branch</text>
+<text class="i-r7" x="156" y="459.2" textLength="204" lengthAdjust="spacingAndGlyphs">inertia_react_1.x</text>
+<text class="i-r8" x="552" y="459.2" textLength="168" lengthAdjust="spacingAndGlyphs">Orionis&#160;extras</text>
+<text class="i-r1" x="792" y="459.2" textLength="48" lengthAdjust="spacingAndGlyphs">None</text>
+<text class="i-r8" x="36" y="483.6" textLength="72" lengthAdjust="spacingAndGlyphs">Python</text>
+<text class="i-r1" x="156" y="483.6" textLength="72" lengthAdjust="spacingAndGlyphs">3.14.x</text>
+<text class="i-r8" x="36" y="532.4" textLength="120" lengthAdjust="spacingAndGlyphs">Repository</text>
+<text class="i-r1" x="180" y="532.4" textLength="540" lengthAdjust="spacingAndGlyphs">https://github.com/orionis-framework/skeleton</text>
+<text class="i-r8" x="816" y="581.2" textLength="252" lengthAdjust="spacingAndGlyphs">Ready&#160;for&#160;your&#160;review</text>
+<text class="i-r8" x="0" y="605.6" textLength="360" lengthAdjust="spacingAndGlyphs">Destination:&#160;C:\projects\atlas</text>
+<path d="M0 24.4m6 24.4v-6.2a6 6 0 0 1 6-6M12 24.4m0 12.2h1080M1092 24.4m0 12.2a6 6 0 0 1 6 6v6.2M0 48.8m6 0v24.4M1092 48.8m6 0v24.4M0 73.2m6 0v24.4M1092 73.2m6 0v24.4M0 97.6m6 0v24.4M1092 97.6m6 0v24.4M0 122m6 0v24.4M1092 122m6 0v24.4M0 146.4m6 0v24.4M1092 146.4m6 0v24.4M0 170.8m6 0v24.4M1092 170.8m6 0v24.4M0 195.2m6 0v24.4M1092 195.2m6 0v24.4M0 219.6m6 0v6.2a6 6 0 0 0 6 6M12 219.6m0 12.2h1080M1092 219.6m0 12.2a6 6 0 0 0 6-6V219.6M0 244m6 24.4v-6.2a6 6 0 0 1 6-6M12 244m0 12.2h12M252 244m0 12.2h828M1080 244m0 12.2h12M1092 244m0 12.2a6 6 0 0 1 6 6v6.2M0 268.4m6 0v24.4M1092 268.4m6 0v24.4M0 292.8m6 0v24.4M1092 292.8m6 0v24.4M0 317.2m6 0v24.4M1092 317.2m6 0v24.4M0 341.6m6 0v24.4M36 341.6m0 12.2h1032M1092 341.6m6 0v24.4M0 366m6 0v24.4M1092 366m6 0v24.4M0 390.4m6 0v24.4M1092 390.4m6 0v24.4M0 414.8m6 0v24.4M1092 414.8m6 0v24.4M0 439.2m6 0v24.4M1092 439.2m6 0v24.4M0 463.6m6 0v24.4M1092 463.6m6 0v24.4M0 488m6 0v24.4M1092 488m6 0v24.4M0 512.4m6 0v24.4M1092 512.4m6 0v24.4M0 536.8m6 0v24.4M1092 536.8m6 0v24.4M0 561.2m6 0v6.2a6 6 0 0 0 6 6M12 561.2m0 12.2h12M24 561.2m0 12.2h780M1080 561.2m0 12.2h12M1092 561.2m0 12.2a6 6 0 0 0 6-6V561.2" fill="none" stroke-linecap="round" stroke="#476886" stroke-width="1.65"/>
+<path d="M57 70.15h.01M39 88.45h.01M45 88.45h.01M39 94.55h.01M45 94.55h.01M51 76.25h.01M51 82.35h.01M51 88.45h.01M57 76.25h.01M57 82.35h.01M57 88.45h.01M51 94.55h.01M57 94.55h.01M63 76.25h.01M63 88.45h.01M69 76.25h.01M69 88.45h.01M63 94.55h.01M69 94.55h.01M51 100.65h.01M57 100.65h.01M57 106.75h.01M57 112.85h.01M159 125.05h.01M165 137.25h.01M159 143.35h.01M165 143.35h.01M147 155.55h.01M153 155.55h.01M153 161.65h.01M147 167.75h.01M153 167.75h.01M159 149.45h.01M159 155.55h.01M159 161.65h.01M165 149.45h.01M165 155.55h.01M165 161.65h.01M159 167.75h.01M165 167.75h.01M171 149.45h.01M171 155.55h.01M171 161.65h.01M177 149.45h.01M177 155.55h.01M177 161.65h.01M183 155.55h.01M159 173.85h.01M165 173.85h.01M165 179.95h.01" fill="none" stroke-linecap="round" stroke="#60e1ff" stroke-width="5.7"/>
+<path d="M69 70.15h.01M81 64.05h.01M75 70.15h.01M81 70.15h.01M87 57.95h.01M87 64.05h.01M93 57.95h.01M93 64.05h.01M99 51.85h.01M99 57.95h.01M105 51.85h.01M111 51.85h.01M117 51.85h.01M117 57.95h.01M123 51.85h.01M123 57.95h.01M129 57.95h.01M129 64.05h.01M135 64.05h.01M141 64.05h.01M135 70.15h.01M141 70.15h.01M147 70.15h.01M75 76.25h.01M75 88.45h.01M147 76.25h.01M153 76.25h.01M153 82.35h.01M159 76.25h.01M159 82.35h.01M165 82.35h.01M165 88.45h.01M171 88.45h.01M171 94.55h.01M177 94.55h.01M45 100.65h.01M45 106.75h.01M45 112.85h.01M45 118.95h.01M171 100.65h.01M171 106.75h.01M171 112.85h.01M177 100.65h.01M177 106.75h.01M177 112.85h.01M171 118.95h.01M177 118.95h.01M45 125.05h.01M45 131.15h.01M45 137.25h.01M45 143.35h.01M171 125.05h.01M171 131.15h.01M171 137.25h.01M177 125.05h.01M177 131.15h.01M177 137.25h.01M171 143.35h.01M177 143.35h.01M45 149.45h.01M45 155.55h.01M45 161.65h.01M51 155.55h.01M51 161.65h.01M57 161.65h.01M57 167.75h.01M63 167.75h.01M69 167.75h.01M63 173.85h.01M69 173.85h.01M75 173.85h.01M75 179.95h.01M81 179.95h.01M81 186.05h.01M87 179.95h.01M87 186.05h.01M93 186.05h.01M93 192.15h.01M99 192.15h.01M105 192.15h.01M111 173.85h.01M111 192.15h.01M117 192.15h.01M123 186.05h.01M129 179.95h.01M129 186.05h.01M123 192.15h.01M135 179.95h.01M135 186.05h.01M141 173.85h.01M141 179.95h.01M147 173.85h.01M153 173.85h.01M99 198.25h.01M105 198.25h.01M111 198.25h.01M117 198.25h.01" fill="none" stroke-linecap="round" stroke="#78aaff" stroke-width="5.7"/>
+<path d="M228 48.8h12v24.4h-12zM240 48.8h12v12.2h-12zM252 48.8h12v12.2h-12zM264 48.8h12v24.4h-12zM300 48.8h12v24.4h-12zM312 48.8h12v12.2h-12zM324 48.8h12v12.2h-12zM336 48.8h12v24.4h-12zM372 48.8h12v12.2h-12zM384 48.8h12v24.4h-12zM396 48.8h12v12.2h-12zM432 48.8h12v24.4h-12zM444 48.8h12v12.2h-12zM456 48.8h12v12.2h-12zM468 48.8h12v24.4h-12zM504 48.8h12v24.4h-12zM516 61h12v12.2h-12zM552 48.8h12v24.4h-12zM588 48.8h12v12.2h-12zM600 48.8h12v24.4h-12zM612 48.8h12v12.2h-12zM648 48.8h12v24.4h-12zM660 48.8h12v12.2h-12zM672 48.8h12v12.2h-12zM684 48.8h12v12.2h-12zM228 73.2h12v24.4h-12zM264 73.2h12v24.4h-12zM300 73.2h12v24.4h-12zM312 85.4h12v12.2h-12zM324 85.4h12v12.2h-12zM336 73.2h12v12.2h-12zM384 73.2h12v24.4h-12zM432 73.2h12v24.4h-12zM468 73.2h12v24.4h-12zM504 73.2h12v24.4h-12zM528 73.2h12v12.2h-12zM540 85.4h12v12.2h-12zM552 73.2h12v24.4h-12zM600 73.2h12v24.4h-12zM648 73.2h12v12.2h-12zM660 73.2h12v12.2h-12zM672 73.2h12v12.2h-12zM684 73.2h12v24.4h-12z" fill="#60e1ff" shape-rendering="crispEdges"/>
+<path d="M105 82.35h.01M105 88.45h.01M105 94.55h.01M111 76.25h.01M111 82.35h.01M111 88.45h.01M111 94.55h.01M63 118.95h.01M69 118.95h.01M75 118.95h.01M81 118.95h.01M87 118.95h.01M93 118.95h.01M99 112.85h.01M105 100.65h.01M105 106.75h.01M105 112.85h.01M99 118.95h.01M105 118.95h.01M111 100.65h.01M111 106.75h.01M111 112.85h.01M117 100.65h.01M117 106.75h.01M117 112.85h.01M111 118.95h.01M117 118.95h.01M123 112.85h.01M123 118.95h.01M129 118.95h.01M135 118.95h.01M141 118.95h.01M147 118.95h.01M153 118.95h.01M159 118.95h.01M63 125.05h.01M69 125.05h.01M75 125.05h.01M81 125.05h.01M87 125.05h.01M93 125.05h.01M93 131.15h.01M99 125.05h.01M99 131.15h.01M105 125.05h.01M105 131.15h.01M105 137.25h.01M105 143.35h.01M111 125.05h.01M111 131.15h.01M111 137.25h.01M117 125.05h.01M117 131.15h.01M117 137.25h.01M111 143.35h.01M117 143.35h.01M123 125.05h.01M123 131.15h.01M129 125.05h.01M129 131.15h.01M135 125.05h.01M141 125.05h.01M147 125.05h.01M153 125.05h.01M105 149.45h.01M105 155.55h.01M105 161.65h.01M105 167.75h.01M111 149.45h.01M111 155.55h.01M111 161.65h.01M117 149.45h.01M111 167.75h.01" fill="none" stroke-linecap="round" stroke="#ffce64" stroke-width="5.7"/>
+<path d="M228 97.6h12v24.4h-12zM240 109.8h12v12.2h-12zM252 109.8h12v12.2h-12zM264 97.6h12v24.4h-12zM300 97.6h12v24.4h-12zM336 97.6h12v24.4h-12zM372 109.8h12v12.2h-12zM384 97.6h12v24.4h-12zM396 109.8h12v12.2h-12zM432 97.6h12v24.4h-12zM444 109.8h12v12.2h-12zM456 109.8h12v12.2h-12zM468 97.6h12v24.4h-12zM504 97.6h12v24.4h-12zM552 97.6h12v24.4h-12zM588 109.8h12v12.2h-12zM600 97.6h12v24.4h-12zM612 109.8h12v12.2h-12zM648 109.8h12v12.2h-12zM660 109.8h12v12.2h-12zM672 109.8h12v12.2h-12zM684 97.6h12v24.4h-12z" fill="#78aaff" shape-rendering="crispEdges"/>
+</g>
+</svg>
