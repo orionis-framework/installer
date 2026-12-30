@@ -202,6 +202,11 @@ uv run orionis queue:work
 
 ## Verify the installer
 
+Pushes and pull requests run the test suite on Ubuntu and Windows.
+To include macOS, open the [CI workflow](https://github.com/orionis-framework/installer/actions/workflows/ci.yml),
+choose **Run workflow** on `main` and select **Also test on macOS with Python 3.14**.
+The optional macOS job can fail without failing the workflow.
+
 Run the tests from a checkout with Python 3.14 and uv.
 
 ```sh

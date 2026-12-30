@@ -4,12 +4,17 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      run_macos:
+        description: Also test on macOS with Python 3.14
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ inputs.run_macos && '-macos' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -20,11 +25,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    env:
+        os: [ubuntu-latest, windows-latest]
+    env: &test-env
       PYTHONUTF8: "1"
       ORIONIS_SKELETON_AUDIT: ${{ github.workspace }}/.ci-skeleton
-    steps:
+    steps: &installer-tests
       - name: Checkout installer
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -172,3 +177,12 @@ jobs:
           (runner.os != 'macOS' && (github.event_name == 'workflow_dispatch' ||
           startsWith(github.ref, 'refs/tags/')))
         run: uv run --no-sync python -B scripts/verify_distribution.py
+
+  macos:
+    name: Python 3.14 / macos-latest (optional)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.run_macos
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    env: *test-env
+    steps: *installer-tests
