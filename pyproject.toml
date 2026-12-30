@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=84,<85"]
+requires = ["setuptools>=84.2.1,<85"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -11,12 +11,12 @@ requires-python = ">=3.14"
 license = "MIT"
 license-files = ["LICENCE"]
 dependencies = [
-    "typer>=0.27.3,<0.28",
+    "typer>=0.33.0,<0.34",
     "rich>=15.0.0,<16",
     "prompt-toolkit>=3.0.53,<4",
-    "tomlkit>=0.15.1,<0.16",
-    "packaging>=26.3,<27",
-    "python-dotenv>=1.2.4,<2",
+    "tomlkit>=0.15.3,<0.16",
+    "packaging>=26.4,<27",
+    "python-dotenv>=1.2.5,<2",
 ]
 classifiers = [
     "Environment :: Console",
@@ -25,15 +25,22 @@ classifiers = [
     "Typing :: Typed",
 ]
 
+[project.urls]
+Homepage = "https://orionis-framework.com/"
+Documentation = "https://docs.orionis-framework.com/en/getting-started/installation/"
+Repository = "https://github.com/orionis-framework/installer"
+Issues = "https://github.com/orionis-framework/installer/issues"
+Changelog = "https://github.com/orionis-framework/installer/releases"
+
 [project.scripts]
 orionis = "orionis_installer.cli:main"
 
 [dependency-groups]
 dev = [
-    "pytest>=9.1.1,<10",
-    "pytest-cov>=7.1,<8",
-    "ruff>=0.16.10,<0.17",
-    "mypy>=2.4,<3",
+    "pytest>=9.2.0,<10",
+    "pytest-cov>=7.1.0,<8",
+    "ruff>=0.17.8,<0.18",
+    "mypy>=2.5.0,<3",
     "build>=1.6.1,<2",
     "pyclean>=3.7.0",
 ]

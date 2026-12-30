@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/orionis-framework/installer/blob/master/pyproject.toml"><img src="https://img.shields.io/badge/Installer-1.4.0-007b91?style=flat-square&amp;labelColor=152746" alt="Orionis Installer 1.4.0 on master" /></a>
+  <a href="https://pypi.org/project/orionis-installer/"><img src="https://img.shields.io/pypi/v/orionis-installer?label=PyPI&amp;style=flat-square&amp;labelColor=152746&amp;color=007b91" alt="Latest Orionis Installer release on PyPI" /></a>
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/Python-3.14-26659a?style=flat-square&amp;labelColor=152746&amp;logo=python&amp;logoColor=white" alt="Python 3.14 projects" /></a>
   <a href="https://github.com/orionis-framework/installer/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/orionis-framework/installer/ci.yml?branch=master&amp;label=Tests&amp;style=flat-square&amp;labelColor=152746" alt="Test suite on master" /></a>
   <a href="https://github.com/orionis-framework/installer/blob/master/LICENCE"><img src="https://img.shields.io/badge/License-MIT-ffce54?style=flat-square&amp;labelColor=152746" alt="MIT license" /></a>
@@ -30,10 +30,10 @@
 
 ## Installation
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/install/). From the directory where you keep your projects, open **Orionis Installer 1.4.0** directly from `master`.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/install/). From the directory where you keep your projects, start **Orionis Installer 1.4.0** from [PyPI](https://pypi.org/project/orionis-installer/1.4.0/).
 
 ```bash
-uvx --python 3.14 --from git+https://github.com/orionis-framework/installer.git@master orionis new
+uvx --python 3.14 --from orionis-installer==1.4.0 orionis new
 ```
 
 Choose a template, name your project and select its storage and database. The defaults are **Blank**, local storage and SQLite. Review the destination, source branch and drivers before you confirm.
@@ -57,11 +57,11 @@ The installer creates a Python 3.14 environment in `.venv`, locks dependencies i
 To keep the `orionis new` command available, install the tool once with uv. The examples below use this installation.
 
 ```bash
-uv tool install --python 3.14 git+https://github.com/orionis-framework/installer.git@master
+uv tool install --python 3.14 orionis-installer==1.4.0
 orionis --version
 ```
 
-Run `uv tool update-shell` and reopen the terminal if uv's tools directory is missing from your `PATH`. To use the latest version published on PyPI instead, run `uvx --python 3.14 --from orionis-installer orionis new`. The packaged version may differ from `master`.
+Run `uv tool update-shell` and reopen the terminal if uv's tools directory is missing from your `PATH`.
 
 Create a Slim API without prompts, then start its development server.
 
@@ -186,6 +186,12 @@ A reservation prevents concurrent installations at the same destination. If setu
 <a id="verify-the-installer"></a>
 
 ## Development
+
+To try the latest changes from `master` without replacing an installed release, run the installer directly from GitHub.
+
+```bash
+uvx --python 3.14 --from git+https://github.com/orionis-framework/installer.git@master orionis new
+```
 
 From a checkout of the installer, use Python 3.14 and uv to run the full-screen interface locally.
 
