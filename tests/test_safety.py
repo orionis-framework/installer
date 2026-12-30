@@ -22,6 +22,16 @@ from orionis_installer.skeleton import (
 def _checkout(root: Path) -> None:
     """
     Write a minimal, valid application tree in the owned test directory.
+
+    Parameters
+    ----------
+    root : Path
+        Existing directory in which to create the test checkout.
+
+    Returns
+    -------
+    None
+        Create empty files for bootstrap, the CLI and project metadata.
     """
     (root / "bootstrap").mkdir()
     for file in ("bootstrap/app.py", "reactor", ".gitignore", "pyproject.toml"):
@@ -34,6 +44,18 @@ def _checkout(root: Path) -> None:
 def test_untrusted_runtime_files(tmp_path: Path, name: str) -> None:
     """
     Prevent a downloaded checkout from bringing in runtime state or tool overrides.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Root of the disposable application checkout.
+    name : str
+        Runtime file or tool configuration to insert before validation.
+
+    Returns
+    -------
+    None
+        Verify that checkout validation rejects the injected file.
     """
     _checkout(tmp_path)
     (tmp_path / name).touch()
@@ -43,7 +65,17 @@ def test_untrusted_runtime_files(tmp_path: Path, name: str) -> None:
 
 def test_external_hardlink(tmp_path: Path) -> None:
     """
-    A second name for a file outside staging must never become a writable project file.
+    Reject hard links to files outside the staging directory.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Parent of the staged application and external file.
+
+    Returns
+    -------
+    None
+        Verify that validation fails and the original file retains its contents.
     """
     existing = tmp_path / "existing"
     existing.write_bytes(b"keep")
@@ -58,12 +90,27 @@ def test_external_hardlink(tmp_path: Path) -> None:
 def test_concurrent_file_preserved(tmp_path: Path) -> None:
     """
     Stop if a file appears inside the destination during publication, even on POSIX.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Parent of the staging and destination directories.
+
+    Returns
+    -------
+    None
+        Verify that publication fails and preserves the competing file.
     """
     destination = tmp_path / "demo"
 
     def concurrent_file() -> None:
         """
         Simulate a file created after the installer reserves the destination directory.
+
+        Returns
+        -------
+        None
+            Write a recognizable marker to the competing file.
         """
         (destination / "reactor").write_bytes(b"preserve")
 
@@ -83,7 +130,21 @@ def test_concurrent_file_preserved(tmp_path: Path) -> None:
 )
 def test_refuse_unknown_source(tmp_path: Path, repository: str, branch: str) -> None:
     """
-    Only catalog entries may reach the Git process.
+    Reject unregistered repository and branch combinations before starting Git.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Proposed checkout directory.
+    repository : str
+        Candidate repository URL.
+    branch : str
+        Candidate skeleton branch.
+
+    Returns
+    -------
+    None
+        Check that validation stops before the runner calls Git.
     """
     runner = Mock()
     source = SkeletonSource(repository, branch, "Other", "Test only")
@@ -99,6 +160,18 @@ def test_refuse_unknown_source(tmp_path: Path, repository: str, branch: str) -> 
 def test_checkout_provenance(tmp_path: Path, case: str) -> None:
     """
     Require branch identity, matching remote commit and regular Git index modes.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Root of the simulated Git checkout.
+    case : str
+        Branch, revision or index condition returned by the Git probe.
+
+    Returns
+    -------
+    None
+        Check the selected revision and retain Git metadata on failed verification.
     """
     runner = Mock()
     _checkout(tmp_path)
@@ -145,6 +218,18 @@ def test_checkout_provenance(tmp_path: Path, case: str) -> None:
 def test_refuse_resolver_redirects(tmp_path: Path, extra: str) -> None:
     """
     Refuse sources and build settings before writing anything to the checkout.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory containing the sample project manifest.
+    extra : str
+        TOML fragment containing unsupported settings or dependencies.
+
+    Returns
+    -------
+    None
+        Check that the original manifest stays intact and no interpreter pin is created.
     """
     manifest = tmp_path / "pyproject.toml"
     original = '[project]\nrequires-python=">=3.14"\ndependencies=["orionis>=1.24.0"]\n' + extra

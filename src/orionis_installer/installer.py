@@ -1,6 +1,10 @@
+"""
+Create an isolated project and verify its runtime and effective configuration.
+"""
+
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -155,7 +159,58 @@ def _requirements_for(
     )
 
 
-def verify_metadata(  # NOSONAR
+def _verify_aggregates(
+    requirements: tuple[Requirement, ...],
+    environment: dict[str, str],
+    selected: dict[str, tuple[Requirement, ...]],
+    available: Set[str],
+) -> None:
+    """
+    Check that each selected group includes all the drivers it promises.
+
+    Parameters
+    ----------
+    requirements : tuple[Requirement, ...]
+        Dependency metadata for the installed framework.
+    environment : dict[str, str]
+        Marker values reported for the project interpreter.
+    selected : dict[str, tuple[Requirement, ...]]
+        Active dependencies grouped by extra.
+    available : Set[str]
+        Normalized extras offered by the installed distribution.
+
+    Returns
+    -------
+    None
+        Accept only groups covering the individual driver requirements.
+
+    Raises
+    ------
+    CompatibilityError
+        If a requested group omits a driver or one of its dependencies.
+    """
+    for aggregate, offered in (
+        ("database", {d.value for d in Database if d not in (Database.SQLITE, Database.ALL)}),
+        ("storage", {s.value for s in Storage if s not in (Storage.LOCAL, Storage.ALL)}),
+    ):
+        if aggregate not in selected:
+            continue
+        if not offered.issubset(available):
+            raise CompatibilityError(
+                MESSAGES["aggregate_drivers_missing"].format(aggregate=aggregate)
+            )
+        aggregate_dependencies = {
+            canonicalize_name(dependency.name) for dependency in selected[aggregate]
+        }
+        for driver in offered:
+            required = _requirements_for(requirements, environment, driver)
+            if any(canonicalize_name(dep.name) not in aggregate_dependencies for dep in required):
+                raise CompatibilityError(
+                    MESSAGES["aggregate_drivers_incomplete"].format(aggregate=aggregate)
+                )
+
+
+def verify_metadata(
     data: dict[str, Any],
     plan: InstallationPlan,
     requirement: Requirement,
@@ -171,6 +226,11 @@ def verify_metadata(  # NOSONAR
         Validated application choices and final destination.
     requirement : Requirement
         Skeleton requirement with all requested extras merged.
+
+    Returns
+    -------
+    None
+        Accept the installed interpreter and dependency metadata.
 
     Raises
     ------
@@ -201,29 +261,7 @@ def verify_metadata(  # NOSONAR
         extra: _requirements_for(requirements, environment, extra)
         for extra in ("", *requirement.extras)
     }
-    for aggregate, offered in (
-        ("database", {d.value for d in Database if d not in (Database.SQLITE, Database.ALL)}),
-        ("storage", {s.value for s in Storage if s not in (Storage.LOCAL, Storage.ALL)}),
-    ):
-        if aggregate in requirement.extras:
-            if not offered <= available:
-                raise CompatibilityError(
-                    MESSAGES["aggregate_drivers_missing"].format(aggregate=aggregate)
-                )
-            aggregate_dependencies = {
-                canonicalize_name(dependency.name) for dependency in selected[aggregate]
-            }
-            if any(
-                not {
-                    canonicalize_name(dependency.name)
-                    for dependency in _requirements_for(requirements, environment, driver)
-                }
-                <= aggregate_dependencies
-                for driver in offered
-            ):
-                raise CompatibilityError(
-                    MESSAGES["aggregate_drivers_incomplete"].format(aggregate=aggregate)
-                )
+    _verify_aggregates(requirements, environment, selected, available)
     installed = {canonicalize_name(k): v for k, v in data["installed"].items()}
     for dependencies in selected.values():
         for dependency in dependencies:
@@ -243,17 +281,22 @@ def verify_configuration(data: dict[str, Any], plan: InstallationPlan) -> None:
     plan : InstallationPlan
         Selected application name and active drivers.
 
+    Returns
+    -------
+    None
+        Accept the active drivers reported by the application.
+
     Raises
     ------
     CompatibilityError
         If any effective value differs from the selected plan.
     """
     if (
-        data.get("database") != plan.active_database.value
-        or data.get("driver") != plan.active_database.value
-        or data.get("storage") != plan.active_storage.value
+        data.get("database") != plan.activeDatabase.value
+        or data.get("driver") != plan.activeDatabase.value
+        or data.get("storage") != plan.activeStorage.value
         or data.get("storage_driver")
-        != ("aws" if plan.active_storage == Storage.S3 else plan.active_storage.value)
+        != ("aws" if plan.activeStorage == Storage.S3 else plan.activeStorage.value)
         or data.get("name") != plan.name
     ):
         raise CompatibilityError(MESSAGES["effective_configuration_mismatch"])
@@ -271,6 +314,11 @@ def ensure_app_key(runner: Runner, python: Path, root: Path) -> None:
         Verified project interpreter.
     root : Path
         Application root containing its configured dotenv file.
+
+    Returns
+    -------
+    None
+        Leave the application with a configured key.
 
     Raises
     ------
@@ -324,6 +372,11 @@ class Installer:
             Isolated process component used for every external operation.
         on_step : Callable[[str], None] or None, optional
             Callback receiving sanitized installation phase messages.
+
+        Returns
+        -------
+        None
+            Initialize the instance for subsequent operations.
         """
         self.plan = plan
         self.prerequisites = prerequisites
@@ -338,11 +391,44 @@ class Installer:
         ----------
         message : str
             Sanitized phase message for the installer interface.
+
+        Returns
+        -------
+        None
+            Notify the registered callback when present.
         """
         if self.on_step:
             self.on_step(message)
 
-    def install(self) -> InstallationResult:  # NOSONAR
+    def _recordDriverWarnings(self, result: InstallationResult) -> None:
+        """
+        Collect setup instructions for services that require external configuration.
+
+        Parameters
+        ----------
+        result : InstallationResult
+            Verified application whose drivers may require additional setup.
+
+        Returns
+        -------
+        None
+            Append the applicable provider and system driver requirements.
+        """
+        if self.plan.activeStorage != Storage.LOCAL:
+            result.warnings.append(MESSAGES["cloud_configuration_pending"])
+        if self.plan.activeDatabase != Database.SQLITE:
+            database_key = (
+                MESSAGES["oracle_connection_keys"]
+                if self.plan.activeDatabase == Database.ORACLE
+                else "DB_DATABASE"
+            )
+            result.warnings.append(
+                MESSAGES["database_configuration_pending"].format(database_key=database_key)
+            )
+        if self.plan.activeDatabase == Database.SQLSERVER:
+            result.warnings.append(MESSAGES["sqlserver_system_driver_required"])
+
+    def install(self) -> InstallationResult:
         """
         Create and verify an application before reporting completion.
 
@@ -413,19 +499,7 @@ class Installer:
             result.queue_connection = configuration["queue"]
             ensure_app_key(self.runner, python, self.plan.path)
             result.python_version, result.framework_version = data["python"], data["version"]
-            if self.plan.active_storage != Storage.LOCAL:
-                result.warnings.append(MESSAGES["cloud_configuration_pending"])
-            if self.plan.active_database != Database.SQLITE:
-                database_key = (
-                    MESSAGES["oracle_connection_keys"]
-                    if self.plan.active_database == Database.ORACLE
-                    else "DB_DATABASE"
-                )
-                result.warnings.append(
-                    MESSAGES["database_configuration_pending"].format(database_key=database_key)
-                )
-            if self.plan.active_database == Database.SQLSERVER:
-                result.warnings.append(MESSAGES["sqlserver_system_driver_required"])
+            self._recordDriverWarnings(result)
             result.creation = State.COMPLETED
             return result
         except KeyboardInterrupt, Cancelled:

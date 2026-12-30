@@ -1,3 +1,7 @@
+"""
+Describe the official templates, driver choices and installation outcomes.
+"""
+
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
@@ -58,6 +62,11 @@ class SkeletonSource:
     def __post_init__(self) -> None:
         """
         Reject catalog mistakes before any repository is downloaded.
+
+        Returns
+        -------
+        None
+            Complete validation before the instance is available to callers.
 
         Raises
         ------
@@ -256,6 +265,11 @@ class InstallationPlan:
         """
         Validate metadata and driver defaults, then normalize the destination.
 
+        Returns
+        -------
+        None
+            Complete validation before the instance is available to callers.
+
         Raises
         ------
         ValidationError
@@ -288,6 +302,11 @@ class InstallationPlan:
     def _validateDefaults(self) -> None:
         """
         Require concrete defaults compatible with the selected drivers.
+
+        Returns
+        -------
+        None
+            Accept concrete defaults consistent with the selected drivers.
 
         Raises
         ------
@@ -324,7 +343,7 @@ class InstallationPlan:
         return STACKS[self.stack]
 
     @property
-    def active_storage(self) -> Storage:
+    def activeStorage(self) -> Storage:
         """
         Resolve the concrete storage disk used by the application.
 
@@ -337,8 +356,11 @@ class InstallationPlan:
             Storage.LOCAL if self.storage == Storage.ALL else self.storage
         )
 
+    # Preserve the read-only attribute exposed by the 1.3 series.
+    active_storage = activeStorage
+
     @property
-    def active_database(self) -> Database:
+    def activeDatabase(self) -> Database:
         """
         Resolve the concrete database connection used by the application.
 
@@ -350,6 +372,9 @@ class InstallationPlan:
         return self.default_database or (
             Database.SQLITE if self.database == Database.ALL else self.database
         )
+
+    # Preserve the read-only attribute exposed by the 1.3 series.
+    active_database = activeDatabase
 
     @property
     def extras(self) -> tuple[str, ...]:
@@ -424,7 +449,7 @@ class InstallationResult:
     queue_connection: str | None = None
 
     @property
-    def exit_code(self) -> int:
+    def exitCode(self) -> int:
         """
         Derive the process exit code from creation and follow-up states.
 
@@ -439,3 +464,6 @@ class InstallationResult:
         if self.creation != State.COMPLETED:
             return 1
         return 3 if State.FAILED in (self.git, self.migrations) else 0
+
+    # Preserve the read-only attribute exposed by the 1.3 series.
+    exit_code = exitCode

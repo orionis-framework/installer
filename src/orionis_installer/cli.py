@@ -1,3 +1,7 @@
+"""
+Parse Orionis project options and coordinate interactive or unattended creation.
+"""
+
 from copy import copy
 from dataclasses import dataclass
 from pathlib import Path
@@ -265,6 +269,43 @@ class _NewCommand:
 new = app.command("new", help=CLI_HELP["new"])(_NewCommand)
 
 
+def _initial_values(command: _NewCommand) -> dict[str, str]:
+    """
+    Select non-secret command options for the interactive project preview.
+
+    Parameters
+    ----------
+    command : _NewCommand
+        Options supplied explicitly by the caller.
+
+    Returns
+    -------
+    dict[str, str]
+        Initial values for the project form and final review.
+    """
+    values = {
+        key: str(value)
+        for key in (
+            "stack",
+            "frontend",
+            "name",
+            "description",
+            "author_name",
+            "author_email",
+            "storage",
+            "database",
+            "default_storage",
+            "default_database",
+            "git",
+            "migrate",
+        )
+        if (value := getattr(command, key)) is not None
+    }
+    if command.verbose or (command.context.obj or {}).get("verbose", False):
+        values["verbose"] = "1"
+    return values
+
+
 def _run_new(command: _NewCommand) -> None:
     """
     Create an application and handle command diagnostics and exit codes.
@@ -299,26 +340,7 @@ def _run_new(command: _NewCommand) -> None:
             ui.requireTty()
             from orionis_installer.ui.wizard import Wizard
 
-            initial = {
-                key: str(value)
-                for key in (
-                    "stack",
-                    "frontend",
-                    "name",
-                    "description",
-                    "author_name",
-                    "author_email",
-                    "storage",
-                    "database",
-                    "default_storage",
-                    "default_database",
-                    "git",
-                    "migrate",
-                )
-                if (value := getattr(command, key)) is not None
-            }
-            if command.verbose or settings.get("verbose", False):
-                initial["verbose"] = "1"
+            initial = _initial_values(command)
             wizard = Wizard(initial, no_color=ui.no_color)
             outcome = wizard.run(lambda: _interactive(command, wizard))
             if outcome is None:
@@ -326,7 +348,7 @@ def _run_new(command: _NewCommand) -> None:
                 raise typer.Exit(0)
             result = outcome
         ui.final(result)
-        raise typer.Exit(result.exit_code)
+        raise typer.Exit(result.exitCode)
     except Cancelled as exc:
         ui.warning(str(exc))
         raise typer.Exit(130) from None
@@ -345,6 +367,18 @@ def _run_new(command: _NewCommand) -> None:
 def _interactive(command: _NewCommand, ui: Wizard) -> InstallationResult | None:
     """
     Collect only omitted fields, replaying previous choices without touching the filesystem.
+
+    Parameters
+    ----------
+    command : _NewCommand
+        Parsed options, including values explicitly supplied on the command line.
+    ui : Wizard
+        Terminal interface for the current installation.
+
+    Returns
+    -------
+    InstallationResult or None
+        Created application and setup outcomes, or None when the user declines.
     """
     from orionis_installer.ui.wizard import Previous
 
@@ -370,6 +404,22 @@ def _install(
 ) -> InstallationResult:
     """
     Run the same verified workflow from the wizard or the unattended CLI.
+
+    Parameters
+    ----------
+    command : _NewCommand
+        Parsed options, including values explicitly supplied on the command line.
+    plan : InstallationPlan
+        Validated project metadata, target path, template and drivers.
+    ui : UI or Wizard
+        Terminal interface for the current installation.
+    runner : Runner
+        Process runner that owns the external tools launched for this project.
+
+    Returns
+    -------
+    InstallationResult
+        Verified application and individual Git and migration outcomes.
     """
     prerequisites = check_prerequisites(runner, cwd=Path.cwd(), announce=ui.message)
     ui.message(MESSAGES["installing"])
@@ -392,7 +442,7 @@ def _prompt_application(command: _NewCommand, ui: UI | Wizard) -> None:
     ----------
     command : _NewCommand
         Parsed options whose missing metadata is filled in place.
-    ui : UI
+    ui : UI or Wizard
         Interactive interface used to collect and validate user input.
 
     Returns
@@ -423,6 +473,21 @@ def _prompt_application(command: _NewCommand, ui: UI | Wizard) -> None:
         def check_name(value: str) -> None:
             """
             Keep the form open for an invalid name or an occupied default destination.
+
+            Parameters
+            ----------
+            value : str
+                Proposed application name and default directory name.
+
+            Returns
+            -------
+            None
+                Let the wizard accept the name after checking its destination.
+
+            Raises
+            ------
+            ValidationError
+                If the name or its default destination cannot be used.
             """
             validate_name(value)
             if command.path is None:
@@ -455,7 +520,7 @@ def _prompt_services(command: _NewCommand, ui: UI | Wizard) -> None:
     ----------
     command : _NewCommand
         Parsed options whose missing service selections are filled in place.
-    ui : UI
+    ui : UI or Wizard
         Interactive interface used to select supported drivers.
 
     Returns

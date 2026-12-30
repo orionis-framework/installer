@@ -1,8 +1,12 @@
+"""
+Display the project plan, installation progress and recovery commands with Rich.
+"""
+
 import os
 import sys
 import time
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import TracebackType
 from typing import TextIO
 from rich import box
@@ -142,6 +146,16 @@ def _brand_logo(*, compact: bool = False) -> Text:
 def _logo_rows(*, compact: bool) -> list[list[tuple[str, str]]]:
     """
     Share the same bitmap cells between Rich text and the full-screen renderer.
+
+    Parameters
+    ----------
+    compact : bool
+        Reduce the bitmap for short terminal windows.
+
+    Returns
+    -------
+    list[list[tuple[str, str]]]
+        Bitmap rows containing a glyph and palette key for each terminal cell.
     """
     palette = {
         "B": "logo_outline",
@@ -177,6 +191,27 @@ def _logo_rows(*, compact: bool) -> list[list[tuple[str, str]]]:
                 line.append((" ", ""))
         lines.append(line)
     return lines
+
+
+def _result_heading(result: InstallationResult) -> tuple[str, str]:
+    """
+    Select a heading and color for the actual installation outcome.
+
+    Parameters
+    ----------
+    result : InstallationResult
+        Creation status, warnings and optional setup results.
+
+    Returns
+    -------
+    tuple of str
+        Message key and Rich style for the heading and border.
+    """
+    if result.creation != State.COMPLETED:
+        return "not_ready", "error"
+    if result.warnings or result.exitCode:
+        return "ready_warnings", "warning"
+    return "ready", "success"
 
 
 class Output:
@@ -218,7 +253,7 @@ class Output:
         )
 
     @property
-    def panel_width(self) -> int:
+    def panelWidth(self) -> int:
         """
         Return the panel width capped at 104 characters.
 
@@ -230,7 +265,7 @@ class Output:
         return min(self.console.width, 104)
 
     @property
-    def line_character(self) -> str:
+    def lineCharacter(self) -> str:
         """
         Choose a divider compatible with the output encoding.
 
@@ -240,6 +275,9 @@ class Output:
             ASCII dash in ASCII-only mode, otherwise a Unicode horizontal line.
         """
         return "-" if self.console.options.ascii_only else "─"
+
+    panel_width = panelWidth
+    line_character = lineCharacter
 
     def message(self, message: str) -> None:
         """
@@ -296,8 +334,8 @@ class Output:
                 title=Text(MESSAGES["error_title"], style="error"),
                 border_style="error",
                 box=box.ROUNDED,
-                padding=(1, 2) if self.panel_width >= 54 else (0, 1),
-                width=self.panel_width,
+                padding=(1, 2) if self.panelWidth >= 54 else (0, 1),
+                width=self.panelWidth,
             )
         )
 
@@ -310,7 +348,7 @@ class Output:
         None
             Display the brand, installer version, and required runtime without network access.
         """
-        expanded = self.panel_width >= 70 and not self.console.options.ascii_only
+        expanded = self.panelWidth >= 70 and not self.console.options.ascii_only
         separator = "  |  " if self.console.options.ascii_only else "  ·  "
         identity = Text()
         if expanded:
@@ -318,10 +356,10 @@ class Output:
                 identity.append(line + "\n", style="orionis" if index < 2 else "logo_outline")
             identity.append("\n")
         else:
-            identity.append("ORIONIS" + ("\n" if self.panel_width < 36 else "  "), style="orionis")
+            identity.append("ORIONIS" + ("\n" if self.panelWidth < 36 else "  "), style="orionis")
         identity.append("Installer ", style="heading")
         identity.append("v" + __version__, style="warning")
-        identity.append("\n" if self.panel_width < 54 else separator, style="border")
+        identity.append("\n" if self.panelWidth < 54 else separator, style="border")
         identity.append("Python 3.14" + separator + "uv", style="muted")
         count = len(set(STACKS.values()) | set(INERTIA_SOURCES.values()))
         identity.append("\n" + MESSAGES["catalog"].format(count=count), style="blue")
@@ -340,8 +378,8 @@ class Output:
                 content,
                 border_style="border",
                 box=box.ROUNDED,
-                padding=(0, 2) if self.panel_width >= 54 else (0, 1),
-                width=self.panel_width,
+                padding=(0, 2) if self.panelWidth >= 54 else (0, 1),
+                width=self.panelWidth,
             )
         )
 
@@ -363,7 +401,7 @@ class Output:
         """
         sections = [MESSAGES[f"section_{key}"] for key in ("application", "services", "setup")]
         heading = Text(terminal_text(label), style="orionis")
-        if label in sections and self.panel_width >= 64:
+        if label in sections and self.panelWidth >= 64:
             heading = Text()
             for step in sections:
                 if heading:
@@ -378,7 +416,7 @@ class Output:
                 heading,
                 style="border",
                 align="left",
-                characters=self.line_character,
+                characters=self.lineCharacter,
             )
         )
         if detail:
@@ -433,7 +471,7 @@ class Output:
             Single-column grid below 54 characters; two-column grid otherwise.
         """
         table = Table.grid(padding=(0, 2), expand=True)
-        compact = self.panel_width < 54
+        compact = self.panelWidth < 54
         table.add_column(style="muted", ratio=1 if compact else None)
         if not compact:
             table.add_column(ratio=1)
@@ -541,15 +579,15 @@ class Output:
             ("python", "3.14.x"),
         ]
         services: list[tuple[str, object]] = [
-            ("storage", dict(STORAGE_CHOICES)[plan.active_storage.value]),
-            ("database", dict(DATABASE_CHOICES)[plan.active_database.value]),
+            ("storage", dict(STORAGE_CHOICES)[plan.activeStorage.value]),
+            ("database", dict(DATABASE_CHOICES)[plan.activeDatabase.value]),
             ("extras", ", ".join(plan.extras) or MESSAGES["no_extras"]),
         ]
-        if plan.storage != plan.active_storage:
+        if plan.storage != plan.activeStorage:
             services.insert(1, ("drivers_storage", dict(STORAGE_CHOICES)[plan.storage.value]))
-        if plan.database != plan.active_database:
+        if plan.database != plan.activeDatabase:
             services.insert(-1, ("drivers_database", dict(DATABASE_CHOICES)[plan.database.value]))
-        if self.panel_width >= 80:
+        if self.panelWidth >= 80:
             columns = Table.grid(expand=True, padding=(0, 4))
             columns.add_column(ratio=1)
             columns.add_column(ratio=1)
@@ -568,7 +606,7 @@ class Output:
             Panel(
                 Group(
                     self._table(application),
-                    Rule(style="border", characters=self.line_character),
+                    Rule(style="border", characters=self.lineCharacter),
                     configuration,
                     Text(""),
                     self._table([("repository", plan.source.repository)]),
@@ -579,13 +617,13 @@ class Output:
                 subtitle_align="right",
                 border_style="border",
                 box=box.ROUNDED,
-                padding=(1, 2) if self.panel_width >= 54 else (0, 1),
-                width=self.panel_width,
+                padding=(1, 2) if self.panelWidth >= 54 else (0, 1),
+                width=self.panelWidth,
             )
         )
         self._path(plan.path)
 
-    def final(self, result: InstallationResult) -> None:  # NOSONAR
+    def final(self, result: InstallationResult) -> None:
         """
         Display installation outcomes, warnings, and available next steps.
 
@@ -599,11 +637,7 @@ class Output:
         None
             Write results and warnings, adding commands only for published projects.
         """
-        if result.creation == State.COMPLETED:
-            ready = "ready_warnings" if result.warnings or result.exit_code else "ready"
-            headline_style = "warning" if ready == "ready_warnings" else "success"
-        else:
-            ready, headline_style = "not_ready", "error"
+        ready, headline_style = _result_heading(result)
         facts: list[tuple[str, object]] = [
             ("name", result.plan.name),
             ("stack", result.plan.source.label),
@@ -611,8 +645,8 @@ class Output:
             ("branch", result.plan.source.branch),
             ("python", result.python_version or State.PENDING.value),
             ("framework", result.framework_version or State.PENDING.value),
-            ("storage", dict(STORAGE_CHOICES)[result.plan.active_storage.value]),
-            ("database", dict(DATABASE_CHOICES)[result.plan.active_database.value]),
+            ("storage", dict(STORAGE_CHOICES)[result.plan.activeStorage.value]),
+            ("database", dict(DATABASE_CHOICES)[result.plan.activeDatabase.value]),
         ]
         operations: list[tuple[str, object]] = [
             ("creation", state_text(result.creation)),
@@ -625,7 +659,7 @@ class Output:
             ("git", state_text(result.git)),
             ("migrations", state_text(result.migrations)),
         ]
-        if self.panel_width >= 80:
+        if self.panelWidth >= 80:
             columns = Table.grid(expand=True, padding=(0, 4))
             columns.add_column(ratio=3)
             columns.add_column(ratio=2)
@@ -638,7 +672,7 @@ class Output:
             outcomes = Group(
                 self._table(facts),
                 Text(""),
-                Rule(style="border", characters=self.line_character),
+                Rule(style="border", characters=self.lineCharacter),
                 Text(""),
                 self._table(operations),
             )
@@ -654,8 +688,8 @@ class Output:
                 title_align="left",
                 border_style=headline_style,
                 box=box.ROUNDED,
-                padding=(1, 2) if self.panel_width >= 54 else (0, 1),
-                width=self.panel_width,
+                padding=(1, 2) if self.panelWidth >= 54 else (0, 1),
+                width=self.panelWidth,
             )
         )
         self._path(result.plan.path)
@@ -833,6 +867,32 @@ class InstallationProgress:
             indicator, caption, Text(state.value, style=style), Text(timing, style="muted")
         )
 
+    def _segment(self, state: State, width: int) -> Text:
+        """
+        Draw one progress segment using the current terminal encoding.
+
+        Parameters
+        ----------
+        state : State
+            Status of the represented installation stage.
+        width : int
+            Number of terminal cells allotted to this stage.
+
+        Returns
+        -------
+        Text
+            A styled bar for a completed or pending stage, or a centered status marker.
+        """
+        marker, style = _STATES[state]
+        ascii_only = self.output.console.options.ascii_only
+        if state == State.COMPLETED:
+            return Text(("=" if ascii_only else "━") * width, style=style)
+        if state == State.PENDING:
+            return Text(self.output.lineCharacter * width, style="border")
+        if state == State.RUNNING and not ascii_only:
+            marker = "▶"
+        return Text(marker.center(width, self.output.lineCharacter), style=style)
+
     def __rich__(self) -> Panel:
         """
         Render stage states, the active operation, and elapsed time.
@@ -843,7 +903,7 @@ class InstallationProgress:
             Responsive timeline with elapsed time instead of a completion estimate.
         """
         table = Table.grid(padding=(0, 2), expand=True)
-        compact = self.output.panel_width < 54
+        compact = self.output.panelWidth < 54
         table.add_column(ratio=1 if compact else None, width=None if compact else 2)
         if not compact:
             table.add_column(ratio=1)
@@ -855,21 +915,9 @@ class InstallationProgress:
         footer = Text(self.detail, style="muted", overflow="fold")
         completed = self.states.count(State.COMPLETED)
         track = Text()
-        ascii_only = self.output.console.options.ascii_only
-        segment = max(1, (self.output.panel_width - 36) // len(self.states))
+        segment = max(1, (self.output.panelWidth - 36) // len(self.states))
         for state in self.states:
-            marker, style = _STATES[state]
-            if state == State.COMPLETED:
-                marker = "=" if ascii_only else "━"
-            elif state == State.PENDING:
-                marker = "-" if ascii_only else "─"
-                style = "border"
-            elif state == State.RUNNING and not ascii_only:
-                marker = "▶"
-            if state in (State.COMPLETED, State.PENDING):
-                track.append(marker * segment, style=style)
-            else:
-                track.append(marker.center(segment, "-" if ascii_only else "─"), style=style)
+            track.append(self._segment(state, segment))
             track.append(" ")
         track.append(f" {completed}/{len(self.labels)} stages complete", style="heading")
         return Panel(
@@ -879,15 +927,15 @@ class InstallationProgress:
             title_align="left",
             border_style="border",
             box=box.ROUNDED,
-            padding=(1, 2) if self.output.panel_width >= 54 else (0, 1),
-            width=self.output.panel_width,
+            padding=(1, 2) if self.output.panelWidth >= 54 else (0, 1),
+            width=self.output.panelWidth,
         )
 
     def __exit__(
         self,
         exception_type: type[BaseException] | None,
         exception: BaseException | None,
-        traceback: TracebackType | None,
+        _traceback: TracebackType | None,
     ) -> None:
         """
         Finalize the active stage and stop progress rendering.
@@ -900,7 +948,7 @@ class InstallationProgress:
             Raised exception type, or ``None`` after a successful context body.
         exception : BaseException or None
             Raised exception instance used to distinguish cancellation from failure.
-        traceback : TracebackType or None
+        _traceback : TracebackType or None
             Context-body traceback, or ``None`` when no exception was raised.
 
         Returns
@@ -931,6 +979,16 @@ class InstallationProgress:
 def next_steps(result: InstallationResult) -> list[tuple[str, str]]:
     """
     Keep recovery advice, migration warnings and launch commands identical in both views.
+
+    Parameters
+    ----------
+    result : InstallationResult
+        Observed creation and migration states of the generated application.
+
+    Returns
+    -------
+    list[tuple[str, str]]
+        Ordered pairs of presentation kind and recovery or launch instruction.
     """
     from orionis_installer.post_install import migration_commands
 
@@ -999,7 +1057,7 @@ def quote_directory(path: Path) -> str:
         Sanitized argument using PowerShell quoting on Windows or POSIX quoting otherwise.
     """
     value = terminal_text(path)
-    if os.name == "nt":
+    if isinstance(path, PureWindowsPath):
         return "'" + value.replace("'", "''") + "'"
     import shlex
 

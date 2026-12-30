@@ -42,6 +42,18 @@ def test_unknown_tools_and_applications_receive_no_credentials(
 ) -> None:
     """
     Keep credentials private by default, including for similarly named tools.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Working directory used to resolve the simulated executable.
+    name : str or None
+        Executable name, or None when the process has no known identity.
+
+    Returns
+    -------
+    None
+        Check that inherited secrets stay out of each unrecognized process environment.
     """
     inherited = PROXY | UV_SETTINGS | UNTRUSTED
     executable = tmp_path / name if name else None
@@ -54,6 +66,18 @@ def test_unknown_tools_and_applications_receive_no_credentials(
 def test_credentials_are_scoped_to_the_download_tool(tmp_path: Path, tool: str) -> None:
     """
     Preserve private index and proxy support for the exact programs that need them.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory used to construct the absolute executable path.
+    tool : str
+        Download tool receiving the filtered environment.
+
+    Returns
+    -------
+    None
+        Compare each tool environment with the proxy and index settings it requires.
     """
     inherited = PROXY | UV_SETTINGS | UNTRUSTED | {"UV_NO_CONFIG": "0"}
     executable = tmp_path / (tool.upper() + ".EXE" if os.name == "nt" else tool)
@@ -71,6 +95,16 @@ def test_credentials_are_scoped_to_the_download_tool(tmp_path: Path, tool: str) 
 def test_real_application_process_preserves_only_explicit_overrides(tmp_path: Path) -> None:
     """
     Inspect environment names in a real interpreter without printing any secret values.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Working directory for the isolated Python process.
+
+    Returns
+    -------
+    None
+        Check the child environment keys and preserve the parent settings.
     """
     inherited = PROXY | UV_SETTINGS | UNTRUSTED | {"uv_index_canary_password": "synthetic"}
     runner = Runner(environ=inherited)
@@ -88,6 +122,16 @@ def test_real_application_process_preserves_only_explicit_overrides(tmp_path: Pa
 def test_git_policy_rejects_inherited_overrides(tmp_path: Path) -> None:
     """
     Enforce HTTPS, certificate and object verification even with ambient overrides.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Working directory used to build the Git environment.
+
+    Returns
+    -------
+    None
+        Check the effective Git transport, redirect and object validation settings.
     """
     child = isolated_environment(
         UNTRUSTED
@@ -118,6 +162,16 @@ def test_git_policy_rejects_inherited_overrides(tmp_path: Path) -> None:
 def test_real_git_blocks_local_repository_transport(tmp_path: Path) -> None:
     """
     Confirm Git initialization works while local clones are disabled.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Parent of the local repository and proposed clone.
+
+    Returns
+    -------
+    None
+        Check that Git rejects the local clone request.
     """
     git = resolve_executable("git", tmp_path)
     if git is None:
@@ -133,6 +187,16 @@ def test_real_git_blocks_local_repository_transport(tmp_path: Path) -> None:
 def test_real_uv_ignores_external_configuration(tmp_path: Path) -> None:
     """
     Lock a dependency-free project offline alongside an invalid uv configuration.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory for the isolated project and test configuration.
+
+    Returns
+    -------
+    None
+        Check that the offline operation creates the project lock file.
     """
     uv = resolve_executable("uv", tmp_path)
     if uv is None:

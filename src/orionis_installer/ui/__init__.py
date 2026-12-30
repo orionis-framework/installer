@@ -1,3 +1,7 @@
+"""
+Coordinate terminal availability, interactive prompts and formatted output.
+"""
+
 import os
 import sys
 from collections.abc import Callable, Mapping
@@ -41,6 +45,11 @@ class UI(Output):
             Rich output stream, defaulting to the terminal output stream.
         width : int or None, optional
             Optional render width used by controlled output tests.
+
+        Returns
+        -------
+        None
+            Initialize the instance for subsequent operations.
         """
         self.no_color = no_color or "NO_COLOR" in os.environ
         super().__init__(no_color=self.no_color, file=file, width=width)
@@ -65,6 +74,11 @@ class UI(Output):
     def requireTty(self) -> None:
         """
         Reject interactive input when either stream lacks a terminal.
+
+        Returns
+        -------
+        None
+            Allow interactive setup when both streams are attached to a terminal.
 
         Raises
         ------

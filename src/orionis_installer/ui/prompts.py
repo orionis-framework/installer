@@ -1,4 +1,9 @@
+"""
+Read and validate individual terminal choices and text fields.
+"""
+
 import os
+from dataclasses import dataclass
 from textwrap import fill
 from collections.abc import Callable, Mapping
 from prompt_toolkit import Application, PromptSession
@@ -34,6 +39,11 @@ from orionis_installer.ui.theme import (
     SELECT,
     terminal_text,
 )
+
+_HINT = "class:hint"
+_QUESTION = "class:question"
+_MARKER = "class:marker"
+_NUMBER = "class:number"
 
 PROMPT_STYLE = Style.from_dict(
     {
@@ -86,54 +96,147 @@ def selector_text(
     FormattedText
         Styled fragments whose selected and default states remain visible without color.
     """
-    fragments: list[tuple[str, str]] = []
-    marker = ">" if ascii_only else "❯"
     default_marker = MESSAGES["default_marker"] if width >= 26 else " *"
-    compact = width < 32
-    prefix_width = 3 if compact else 7  # Marker, shortcut and spacing.
-    column = (
-        prefix_width
-        + 4
-        + max(
-            get_cwidth(terminal_text(caption)) + (len(default_marker) if value == default else 0)
-            for value, caption in choices
-        )
-    )
-    show_branches = bool(branches) and width >= column + max(
-        get_cwidth(terminal_text(branch)) for branch in (branches or {}).values()
-    )
-    for index, (value, caption) in enumerate(choices):
-        active = index == selected
+    fragments: list[tuple[str, str]] = []
+    clean = [(value, terminal_text(label)) for value, label in choices]
+    if inline:
+        return _inline_choices(clean, selected, default, default_marker)
+    layout = _MenuLayout(width, ascii_only, default_marker)
+    column = layout.branchColumn(clean, default, branches)
+    for index, (value, caption) in enumerate(clean):
         if index:
-            fragments.append(("", "  " if inline else "\n"))
-        if inline:
-            fragments.append(
-                (
-                    "class:primary" if active else "class:hint",
-                    f" [{terminal_text(caption)}] " if active else f"  {terminal_text(caption)}  ",
-                )
-            )
-            if value == default:
-                fragments.append(("class:default", default_marker))
-            continue
-        focus = " class:selected" if active else ""
-        text = terminal_text(caption)
-        prefix = marker if active else " "
-        fragments.append(("class:marker" + focus, prefix if compact else f" {prefix} "))
-        number = f"{index + 1} " if compact else f"{index + 1:02d}  "
-        fragments.append(("class:number" + focus, number))
-        fragments.append(("class:description" + focus, text))
-        used = prefix_width + get_cwidth(text)
+            fragments.append(("", "\n"))
+        branch = terminal_text(branches.get(value, "")) if branches and column else ""
+        fragments.extend(
+            layout.row(index, caption, value == default, index == selected, branch, column)
+        )
+    return FormattedText(fragments)
+
+
+def _inline_choices(
+    choices: list[tuple[str, str]], selected: int, default: str, marker: str
+) -> FormattedText:
+    """
+    Build the single-line confirmation view.
+
+    Parameters
+    ----------
+    choices : list of tuple of str
+        Machine values and sanitized labels in display order.
+    selected : int
+        Index of the focused answer.
+    default : str
+        Answer proposed before navigation.
+    marker : str
+        Text identifying the default in the available columns.
+
+    Returns
+    -------
+    FormattedText
+        Confirmation choices with visible selection brackets.
+    """
+    fragments: list[tuple[str, str]] = []
+    for index, (value, caption) in enumerate(choices):
+        if index:
+            fragments.append(("", "  "))
+        if index == selected:
+            fragments.append(("class:primary", f" [{caption}] "))
+        else:
+            fragments.append((_HINT, f"  {caption}  "))
         if value == default:
-            fragments.append(("class:default" + focus, default_marker))
-            used += len(default_marker)
-        if show_branches and branches:
-            branch = terminal_text(branches.get(value, ""))
+            fragments.append(("class:default", marker))
+    return FormattedText(fragments)
+
+
+@dataclass(frozen=True)
+class _MenuLayout:
+    """
+    Align selector captions and branch names within a single terminal viewport.
+    """
+
+    width: int
+    ascii_only: bool
+    default_marker: str
+
+    def branchColumn(
+        self, choices: list[tuple[str, str]], default: str, branches: Mapping[str, str] | None
+    ) -> int:
+        """
+        Find a common branch position that leaves room for all choices.
+
+        Parameters
+        ----------
+        choices : list of tuple of str
+            Machine values and visible captions.
+        default : str
+            Value whose caption carries the default marker.
+        branches : Mapping of str to str or None
+            Branches associated with template choices.
+
+        Returns
+        -------
+        int
+            First branch column, or zero when the branch names cannot fit.
+        """
+        if not branches or not choices:
+            return 0
+        prefix = 3 if self.width < 32 else 7
+        column = (
+            prefix
+            + 4
+            + max(
+                get_cwidth(caption) + (len(self.default_marker) if value == default else 0)
+                for value, caption in choices
+            )
+        )
+        longest = max(get_cwidth(terminal_text(branch)) for branch in branches.values())
+        return column if self.width >= column + longest else 0
+
+    def row(
+        self, index: int, caption: str, default: bool, active: bool, branch: str, column: int
+    ) -> list[tuple[str, str]]:
+        """
+        Draw one numbered choice with a marker and optional branch.
+
+        Parameters
+        ----------
+        index : int
+            Zero-based position in the menu.
+        caption : str
+            Sanitized display name.
+        default : bool
+            Whether this choice is the proposed value.
+        active : bool
+            Whether the user has focused this row.
+        branch : str
+            Sanitized branch label when visible.
+        column : int
+            Common branch position or zero to omit the branch column.
+
+        Returns
+        -------
+        list of tuple of str
+            Styled fragments padded to highlight the active row.
+        """
+        compact = self.width < 32
+        focus = " class:selected" if active else ""
+        marker = ">" if self.ascii_only else "❯"
+        prefix = marker if active else " "
+        number = f"{index + 1} " if compact else f"{index + 1:02d}  "
+        fragments = [
+            (_MARKER + focus, prefix if compact else f" {prefix} "),
+            (_NUMBER + focus, number),
+            ("class:description" + focus, caption),
+        ]
+        if default:
+            fragments.append(("class:default" + focus, self.default_marker))
+        used = sum(get_cwidth(text) for _, text in fragments)
+        if column:
             fragments.append(("class:branch" + focus, " " * (column - used) + branch))
             used = column + get_cwidth(branch)
         if active:
-            fragments.append(("class:selected", " " * max(0, width - used)))
-    return FormattedText(fragments)
+            fragments.append(("class:selected", " " * max(0, self.width - used)))
+        return fragments
 
 
 class InputValidator(Validator):
@@ -149,6 +252,11 @@ class InputValidator(Validator):
         ----------
         callback : Callable
             Function that accepts text or raises a validation-related exception.
+
+        Returns
+        -------
+        None
+            Initialize the instance for subsequent operations.
         """
         self.callback = callback
 
@@ -160,6 +268,11 @@ class InputValidator(Validator):
         ----------
         document : Document
             Current prompt-toolkit input buffer.
+
+        Returns
+        -------
+        None
+            Allow the field to be submitted when validation succeeds.
 
         Raises
         ------
@@ -187,11 +300,16 @@ class Prompts:
         ----------
         no_color : bool, optional
             Whether prompts should use monochrome terminal rendering.
+
+        Returns
+        -------
+        None
+            Initialize the instance for subsequent operations.
         """
         self.no_color = no_color or "NO_COLOR" in os.environ
 
     @property
-    def color_depth(self) -> ColorDepth:
+    def colorDepth(self) -> ColorDepth:
         """
         Choose the terminal color depth for the configured preference.
 
@@ -201,6 +319,8 @@ class Prompts:
             Monochrome depth without color, or the extended ANSI palette depth.
         """
         return ColorDepth.DEPTH_1_BIT if self.no_color else ColorDepth.DEPTH_8_BIT
+
+    color_depth = colorDepth
 
     def text(
         self,
@@ -235,18 +355,16 @@ class Prompts:
         EOFError
             If input closes before a value is accepted.
         """
-        session: PromptSession[str] = PromptSession(
-            style=PROMPT_STYLE, color_depth=self.color_depth
-        )
+        session: PromptSession[str] = PromptSession(style=PROMPT_STYLE, color_depth=self.colorDepth)
         return session.prompt(
             FormattedText(
                 [
-                    ("class:question", "  " + terminal_text(label) + "\n"),
+                    (_QUESTION, "  " + terminal_text(label) + "\n"),
                     (
-                        "class:hint",
-                        "  " + MESSAGES["password_hint" if password else "text_hint"] + "\n",
+                        _HINT,
+                        "  " + MESSAGES["masked_input_hint" if password else "text_hint"] + "\n",
                     ),
-                    ("class:marker", "  > "),
+                    (_MARKER, "  > "),
                 ]
             ),
             default=terminal_text(default),
@@ -255,7 +373,7 @@ class Prompts:
             is_password=password,
         )
 
-    def select(  # NOSONAR
+    def select(
         self,
         label: str,
         choices: list[tuple[str, str]],
@@ -314,284 +432,14 @@ class Prompts:
                 descriptions = DATABASE_DESCRIPTIONS
             else:
                 descriptions = {}
-        selected = values.index(default)
-        bindings = KeyBindings()
-
-        @bindings.add("home")
-        @bindings.add("end")
-        def edge(event: KeyPressEvent) -> None:
-            """
-            Move focus to the first or last available choice.
-
-            Parameters
-            ----------
-            event : KeyPressEvent
-                Home or End key event identifying the requested boundary.
-            """
-            nonlocal selected
-            selected = 0 if event.key_sequence[0].key == "home" else len(values) - 1
-            event.app.invalidate()
-
-        if not inline:
-
-            @bindings.add("1")
-            @bindings.add("2")
-            @bindings.add("3")
-            @bindings.add("4")
-            @bindings.add("5")
-            @bindings.add("6")
-            @bindings.add("7")
-            @bindings.add("8")
-            @bindings.add("9")
-            def choose_number(event: KeyPressEvent) -> None:
-                """
-                Highlight an available numbered choice without accepting it.
-
-                Parameters
-                ----------
-                event : KeyPressEvent
-                    Number key whose one-based choice is selected before Enter.
-                """
-                nonlocal selected
-                candidate = int(event.data) - 1
-                if candidate < len(values):
-                    selected = candidate
-                    event.app.invalidate()
-
-        @bindings.add("up")
-        @bindings.add("left")
-        @bindings.add("s-tab")
-        @bindings.add("k")
-        def previous(event: KeyPressEvent) -> None:
-            """
-            Move selection to the preceding choice with cyclic navigation.
-
-            Parameters
-            ----------
-            event : KeyPressEvent
-                Key event whose application must redraw the updated selection.
-            """
-            nonlocal selected
-            selected = (selected - 1) % len(values)
-            event.app.invalidate()
-
-        @bindings.add("down")
-        @bindings.add("right")
-        @bindings.add("j")
-        @bindings.add("tab")
-        def following(event: KeyPressEvent) -> None:
-            """
-            Move selection to the following choice with cyclic navigation.
-
-            Parameters
-            ----------
-            event : KeyPressEvent
-                Key event whose application must redraw the updated selection.
-            """
-            nonlocal selected
-            selected = (selected + 1) % len(values)
-            event.app.invalidate()
-
-        @bindings.add("enter")
-        def accept(event: KeyPressEvent) -> None:
-            """
-            Finish the selector with the currently selected machine value.
-
-            Parameters
-            ----------
-            event : KeyPressEvent
-                Enter key event providing the selector application.
-            """
-            event.app.exit(result=values[selected])
-
-        if inline and values == ["yes", "no"]:
-
-            @bindings.add("y")
-            @bindings.add("Y")
-            @bindings.add("n")
-            @bindings.add("N")
-            def choose_decision(event: KeyPressEvent) -> None:
-                """
-                Select a confirmation shortcut and wait for explicit acceptance.
-
-                Parameters
-                ----------
-                event : KeyPressEvent
-                    Y or N event whose choice remains reviewable before Enter.
-                """
-                nonlocal selected
-                selected = 0 if event.data.lower() == "y" else 1
-                event.app.invalidate()
-
-        @bindings.add("c-c")
-        def cancel(event: KeyPressEvent) -> None:
-            """
-            Finish the selector with a user cancellation exception.
-
-            Parameters
-            ----------
-            event : KeyPressEvent
-                Ctrl+C event providing the selector application.
-            """
-            event.app.exit(exception=KeyboardInterrupt())
-
-        @bindings.add("c-d")
-        def eof(event: KeyPressEvent) -> None:
-            """
-            Finish the selector with an end-of-input exception.
-
-            Parameters
-            ----------
-            event : KeyPressEvent
-                Ctrl+D event providing the selector application.
-            """
-            event.app.exit(exception=EOFError())
-
-        def columns() -> int:
-            """
-            Reserve one terminal cell to avoid automatic line wrapping on resize.
-            """
-            return max(1, min(104, get_app().output.get_size().columns - 1))
-
-        def ascii_only() -> bool:
-            """
-            Keep interactive markers portable on legacy terminals.
-            """
-            return not (get_app().output.encoding() or "").lower().startswith("utf")
-
-        def title() -> FormattedText:
-            """
-            Show the active position alongside the selection question when space permits.
-            """
-            question = terminal_text(label)
-            index = "" if inline else f"  {selected + 1} / {len(values)}"
-            space = columns() - get_cwidth(question + index) - 4
-            if space < 3:
-                return FormattedText([("class:question", fill(question, columns()))])
-            rule = "-" if ascii_only() else "─"
-            return FormattedText(
-                [
-                    ("class:edge", rule * 2 + " "),
-                    ("class:question", question),
-                    ("class:edge", " " + rule * space),
-                    ("class:marker", index),
-                ]
-            )
-
-        def render() -> FormattedText:
-            """
-            Render current selection markers and the visible default caption.
-
-            Returns
-            -------
-            FormattedText
-                Styled choice lines for the current selection state.
-            """
-            return selector_text(
-                choices,
-                selected,
-                default,
-                inline=inline,
-                width=columns(),
-                ascii_only=ascii_only(),
-                branches=branches,
-            )
-
-        def detail() -> FormattedText:
-            """
-            Display guidance for the currently active option.
-
-            Returns
-            -------
-            FormattedText
-                Sanitized contextual text with space above the navigation hint.
-            """
-            assert descriptions is not None
-            explanation = terminal_text(descriptions.get(values[selected], ""))
-            if label == MESSAGES["frontend"]:
-                value = values[selected]
-                if columns() >= 48:
-                    entry = "app.tsx" if value == "react" else "app.ts"
-                    explanation = f"TypeScript  /  resources/js/{entry}"
-                else:
-                    explanation = "TypeScript  /  " + branches.get(value, "")
-            return FormattedText(
-                [
-                    (
-                        "class:hint",
-                        fill(
-                            explanation,
-                            max(3, columns()),
-                            initial_indent="  ",
-                            subsequent_indent="  ",
-                        ),
-                    )
-                ]
-            )
-
-        def navigation() -> FormattedText:
-            """
-            Reflect the actual keyboard range and keep consent separate from navigation.
-            """
-            keys = "Y/N" if inline else f"1-{min(len(choices), 9)}"
-            arrows = "Arrows" if ascii_only() else ("←→" if inline else "↑↓")
-            if columns() < 52:
-                keys = f"{arrows} {keys}   Enter   Ctrl+C"
-                return FormattedText([("class:number", fill(keys, columns()))])
-            return FormattedText(
-                [
-                    ("class:number", f"  {arrows}  {keys}"),
-                    ("class:hint", " choose   "),
-                    ("class:number", "Enter"),
-                    ("class:hint", " accept   "),
-                    ("class:number", "Ctrl+C"),
-                    ("class:hint", " cancel"),
-                ]
-            )
-
-        def cursor() -> Point:
-            """
-            Keep keyboard focus on the active choice when the menu scrolls.
-
-            Returns
-            -------
-            Point
-                Logical menu position associated with the current selection.
-            """
-            return Point(x=2, y=0 if inline else selected)
-
-        control = FormattedTextControl(
-            render, focusable=True, get_cursor_position=cursor, show_cursor=False
-        )
-
-        layout = Layout(
-            HSplit(
-                [
-                    Window(FormattedTextControl(title), wrap_lines=True, dont_extend_height=True),
-                    Window(control, wrap_lines=True, dont_extend_height=True),
-                    *(
-                        [
-                            Window(
-                                FormattedTextControl(detail),
-                                wrap_lines=True,
-                                dont_extend_height=True,
-                            )
-                        ]
-                        if descriptions or label == MESSAGES["frontend"]
-                        else []
-                    ),
-                    Window(
-                        FormattedTextControl(navigation), wrap_lines=True, dont_extend_height=True
-                    ),
-                ]
-            ),
-            focused_element=control,
+        view = _Selector(
+            label, choices, default, inline, values.index(default), branches, descriptions
         )
         application: Application[str] = Application(
-            layout=layout,
-            key_bindings=bindings,
+            layout=view.layout(),
+            key_bindings=view.bindings(),
             style=PROMPT_STYLE,
-            color_depth=self.color_depth,
+            color_depth=self.colorDepth,
             full_screen=False,
             erase_when_done=True,
         )
@@ -629,3 +477,356 @@ class Prompts:
             )
             == "yes"
         )
+
+
+@dataclass
+class _Selector:
+    """
+    Share keyboard focus and the active description across selector controls.
+    """
+
+    label: str
+    choices: list[tuple[str, str]]
+    default: str
+    inline: bool
+    selected: int
+    branches: Mapping[str, str]
+    descriptions: Mapping[str, str]
+
+    def bindings(self) -> KeyBindings:
+        """
+        Bind navigation, explicit confirmation and cancellation to this selector.
+
+        Returns
+        -------
+        KeyBindings
+            Handlers that keep focus changes separate from affirmative consent.
+        """
+        values = [value for value, _ in self.choices]
+        bindings = KeyBindings()
+
+        @bindings.add("home")
+        @bindings.add("end")
+        def edge(event: KeyPressEvent) -> None:
+            """
+            Move focus to the first or last available choice.
+
+            Parameters
+            ----------
+            event : KeyPressEvent
+                Home or End key event identifying the requested boundary.
+
+            Returns
+            -------
+            None
+                Set focus to a boundary of the menu.
+            """
+            self.selected = 0 if event.key_sequence[0].key == "home" else len(values) - 1
+            event.app.invalidate()
+
+        if not self.inline:
+
+            @bindings.add("1")
+            @bindings.add("2")
+            @bindings.add("3")
+            @bindings.add("4")
+            @bindings.add("5")
+            @bindings.add("6")
+            @bindings.add("7")
+            @bindings.add("8")
+            @bindings.add("9")
+            def choose_number(event: KeyPressEvent) -> None:
+                """
+                Highlight an available numbered choice without accepting it.
+
+                Parameters
+                ----------
+                event : KeyPressEvent
+                    Number key whose one-based choice is selected before Enter.
+
+                Returns
+                -------
+                None
+                    Update the highlighted choice without submitting the form.
+                """
+                candidate = int(event.data) - 1
+                if candidate < len(values):
+                    self.selected = candidate
+                    event.app.invalidate()
+
+        @bindings.add("up")
+        @bindings.add("left")
+        @bindings.add("s-tab")
+        @bindings.add("k")
+        def previous(event: KeyPressEvent) -> None:
+            """
+            Move selection to the preceding choice with cyclic navigation.
+
+            Parameters
+            ----------
+            event : KeyPressEvent
+                Key event whose application must redraw the updated selection.
+
+            Returns
+            -------
+            None
+                Highlight the previous choice or wrap to the last one.
+            """
+            self.selected = (self.selected - 1) % len(values)
+            event.app.invalidate()
+
+        @bindings.add("down")
+        @bindings.add("right")
+        @bindings.add("j")
+        @bindings.add("tab")
+        def following(event: KeyPressEvent) -> None:
+            """
+            Move selection to the following choice with cyclic navigation.
+
+            Parameters
+            ----------
+            event : KeyPressEvent
+                Key event whose application must redraw the updated selection.
+
+            Returns
+            -------
+            None
+                Highlight the next choice or wrap to the first one.
+            """
+            self.selected = (self.selected + 1) % len(values)
+            event.app.invalidate()
+
+        @bindings.add("enter")
+        def accept(event: KeyPressEvent) -> None:
+            """
+            Finish the selector with the currently selected machine value.
+
+            Parameters
+            ----------
+            event : KeyPressEvent
+                Enter key event providing the selector application.
+
+            Returns
+            -------
+            None
+                Return the selected value to the waiting application.
+            """
+            event.app.exit(result=values[self.selected])
+
+        if self.inline and values == ["yes", "no"]:
+
+            @bindings.add("y")
+            @bindings.add("Y")
+            @bindings.add("n")
+            @bindings.add("N")
+            def choose_decision(event: KeyPressEvent) -> None:
+                """
+                Select a confirmation shortcut and wait for explicit acceptance.
+
+                Parameters
+                ----------
+                event : KeyPressEvent
+                    Y or N event whose choice remains reviewable before Enter.
+
+                Returns
+                -------
+                None
+                    Highlight the requested answer until the user confirms it.
+                """
+                self.selected = 0 if event.data.lower() == "y" else 1
+                event.app.invalidate()
+
+        @bindings.add("c-c")
+        def cancel(event: KeyPressEvent) -> None:
+            """
+            Finish the selector with a user cancellation exception.
+
+            Parameters
+            ----------
+            event : KeyPressEvent
+                Ctrl+C event providing the selector application.
+
+            Returns
+            -------
+            None
+                Signal user cancellation to the waiting application.
+            """
+            event.app.exit(exception=KeyboardInterrupt())
+
+        @bindings.add("c-d")
+        def eof(event: KeyPressEvent) -> None:
+            """
+            Finish the selector with an end-of-input exception.
+
+            Parameters
+            ----------
+            event : KeyPressEvent
+                Ctrl+D event providing the selector application.
+
+            Returns
+            -------
+            None
+                Signal closed input to the waiting application.
+            """
+            event.app.exit(exception=EOFError())
+
+        return bindings
+
+    def columns(self) -> int:
+        """
+        Reserve one terminal cell to avoid automatic line wrapping on resize.
+
+        Returns
+        -------
+        int
+            Number of writable terminal cells in a single row.
+        """
+        return max(1, min(104, get_app().output.get_size().columns - 1))
+
+    def asciiOnly(self) -> bool:
+        """
+        Keep interactive markers portable on legacy terminals.
+
+        Returns
+        -------
+        bool
+            Whether the output encoding needs ASCII markers.
+        """
+        return not (get_app().output.encoding() or "").lower().startswith("utf")
+
+    def title(self) -> FormattedText:
+        """
+        Show the active position alongside the selection question when space permits.
+
+        Returns
+        -------
+        FormattedText
+            Styled heading for the current question.
+        """
+        question = terminal_text(self.label)
+        index = "" if self.inline else f"  {self.selected + 1} / {len(self.choices)}"
+        space = self.columns() - get_cwidth(question + index) - 4
+        if space < 3:
+            return FormattedText([(_QUESTION, fill(question, self.columns()))])
+        rule = "-" if self.asciiOnly() else "─"
+        return FormattedText(
+            [
+                ("class:edge", rule * 2 + " "),
+                (_QUESTION, question),
+                ("class:edge", " " + rule * space),
+                (_MARKER, index),
+            ]
+        )
+
+    def render(self) -> FormattedText:
+        """
+        Render current selection markers and the visible default caption.
+
+        Returns
+        -------
+        FormattedText
+            Styled choice lines for the current selection state.
+        """
+        return selector_text(
+            self.choices,
+            self.selected,
+            self.default,
+            inline=self.inline,
+            width=self.columns(),
+            ascii_only=self.asciiOnly(),
+            branches=self.branches,
+        )
+
+    def detail(self) -> FormattedText:
+        """
+        Display guidance for the currently active option.
+
+        Returns
+        -------
+        FormattedText
+            Sanitized contextual text with space above the navigation hint.
+        """
+        value = self.choices[self.selected][0]
+        explanation = terminal_text(self.descriptions.get(value, ""))
+        if self.label == MESSAGES["frontend"]:
+            if self.columns() >= 48:
+                entry = "app.tsx" if value == "react" else "app.ts"
+                explanation = f"TypeScript  /  resources/js/{entry}"
+            else:
+                explanation = "TypeScript  /  " + self.branches.get(value, "")
+        return FormattedText(
+            [
+                (
+                    _HINT,
+                    fill(
+                        explanation,
+                        max(3, self.columns()),
+                        initial_indent="  ",
+                        subsequent_indent="  ",
+                    ),
+                )
+            ]
+        )
+
+    def navigation(self) -> FormattedText:
+        """
+        Reflect the actual keyboard range and keep consent separate from navigation.
+
+        Returns
+        -------
+        FormattedText
+            Available shortcuts and the range of selectable items.
+        """
+        keys = "Y/N" if self.inline else f"1-{min(len(self.choices), 9)}"
+        arrows = "←→" if self.inline else "↑↓"
+        if self.asciiOnly():
+            arrows = "Arrows"
+        if self.columns() < 52:
+            keys = f"{arrows} {keys}   Enter   Ctrl+C"
+            return FormattedText([(_NUMBER, fill(keys, self.columns()))])
+        return FormattedText(
+            [
+                (_NUMBER, f"  {arrows}  {keys}"),
+                (_HINT, " choose   "),
+                (_NUMBER, "Enter"),
+                (_HINT, " accept   "),
+                (_NUMBER, "Ctrl+C"),
+                (_HINT, " cancel"),
+            ]
+        )
+
+    def cursor(self) -> Point:
+        """
+        Keep keyboard focus on the active choice when the menu scrolls.
+
+        Returns
+        -------
+        Point
+            Logical menu position associated with the current selection.
+        """
+        return Point(x=2, y=0 if self.inline else self.selected)
+
+    def layout(self) -> Layout:
+        """
+        Assemble the question, choices, contextual help and navigation hint.
+
+        Returns
+        -------
+        Layout
+            Prompt-toolkit layout with keyboard focus on the selector.
+        """
+        control = FormattedTextControl(
+            self.render, focusable=True, get_cursor_position=self.cursor, show_cursor=False
+        )
+        windows = [
+            Window(FormattedTextControl(self.title), wrap_lines=True, dont_extend_height=True),
+            Window(control, wrap_lines=True, dont_extend_height=True),
+        ]
+        if self.descriptions or self.label == MESSAGES["frontend"]:
+            windows.append(
+                Window(FormattedTextControl(self.detail), wrap_lines=True, dont_extend_height=True)
+            )
+        windows.append(
+            Window(FormattedTextControl(self.navigation), wrap_lines=True, dont_extend_height=True)
+        )
+        return Layout(HSplit(windows), focused_element=control)

@@ -1,3 +1,7 @@
+"""
+Locate supported Python, Git and uv executables before downloading a template.
+"""
+
 from __future__ import annotations
 import json
 import tempfile
@@ -65,7 +69,61 @@ def verify_python(runner: Runner, interpreter: Path, *, cwd: Path) -> str:
     return ".".join(str(part) for part in version[:3])
 
 
-def check_prerequisites(  # NOSONAR
+def _install_python(
+    runner: Runner,
+    uv: Path,
+    neutral_directory: Path,
+    environment: Mapping[str, str],
+    uv_environment: Mapping[str, str],
+    announce: Callable[[str], None] | None,
+) -> None:
+    """
+    Install the managed Python interpreter only when the download policy allows it.
+
+    Parameters
+    ----------
+    runner : Runner
+        Process manager that owns the uv command.
+    uv : Path
+        Trusted uv executable.
+    neutral_directory : Path
+        Temporary working directory outside the destination project.
+    environment : Mapping[str, str]
+        Caller settings controlling network access and downloads.
+    uv_environment : Mapping[str, str]
+        Isolated environment passed to uv.
+    announce : Callable[[str], None] or None
+        Optional callback for notifying the user before a download.
+
+    Returns
+    -------
+    None
+        Leave the interpreter available for the second discovery attempt.
+
+    Raises
+    ------
+    PrerequisiteError
+        If downloads are disabled or uv fails to install Python.
+    """
+    normalized = {key.upper(): value for key, value in environment.items()}
+    if normalized.get("UV_PYTHON_DOWNLOADS", "").lower() == "never":
+        raise PrerequisiteError(MESSAGES["python_downloads_disabled"])
+    if normalized.get("UV_OFFLINE", "").lower() in {"1", "true", "yes"}:
+        raise PrerequisiteError(MESSAGES["python_offline_missing"])
+    if announce:
+        announce(MESSAGES["python_download_announcement"])
+    try:
+        runner.run(
+            [uv, "python", "install", PYTHON_REQUEST, "--no-bin", "--no-registry"],
+            cwd=neutral_directory,
+            env=uv_environment,
+            timeout=600,
+        )
+    except ProcessError:
+        raise PrerequisiteError(MESSAGES["python_download_failed"]) from None
+
+
+def check_prerequisites(
     runner: Runner,
     *,
     cwd: Path,
@@ -135,22 +193,7 @@ def check_prerequisites(  # NOSONAR
             find_command, cwd=neutral_directory, env=uv_environment, timeout=60, check=False
         )
         if found.returncode:
-            normalized = {key.upper(): value for key, value in environment.items()}
-            if normalized.get("UV_PYTHON_DOWNLOADS", "").lower() == "never":
-                raise PrerequisiteError(MESSAGES["python_downloads_disabled"])
-            if normalized.get("UV_OFFLINE", "").lower() in {"1", "true", "yes"}:
-                raise PrerequisiteError(MESSAGES["python_offline_missing"])
-            if announce:
-                announce(MESSAGES["python_download_announcement"])
-            try:
-                runner.run(
-                    [uv, "python", "install", PYTHON_REQUEST, "--no-bin", "--no-registry"],
-                    cwd=neutral_directory,
-                    env=uv_environment,
-                    timeout=600,
-                )
-            except ProcessError:
-                raise PrerequisiteError(MESSAGES["python_download_failed"]) from None
+            _install_python(runner, uv, neutral_directory, environment, uv_environment, announce)
             found = runner.run(
                 find_command, cwd=neutral_directory, env=uv_environment, timeout=60, check=False
             )

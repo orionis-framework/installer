@@ -19,7 +19,17 @@ from orionis_installer.processes import Runner
 
 def test_cancelled_runner_starts_no_new_tools(tmp_path: Path) -> None:
     """
-    A signal already set when a tool starts must prevent the spawn itself.
+    Prevent a process launch when cancellation is already pending.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Working directory for the cancelled command.
+
+    Returns
+    -------
+    None
+        Verify the cancellation message and confirm that no child process starts.
     """
     event = Event()
     runner = Runner(cancel_event=event)
@@ -33,6 +43,16 @@ def test_cancelled_runner_starts_no_new_tools(tmp_path: Path) -> None:
 def test_cancel_worker_releases_descendants(tmp_path: Path) -> None:
     """
     Stop an owned process tree and independently verify its descendant released a lock.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Working directory shared by the child process and its descendant.
+
+    Returns
+    -------
+    None
+        Check that the descendant releases its lock after cancellation.
     """
     descendant = """
 import sqlite3, time
@@ -73,6 +93,16 @@ time.sleep(30)
 def test_cancellable_runner_keeps_output_across_polls(tmp_path: Path) -> None:
     """
     Keep large outputs from both pipes exactly once when the operation succeeds.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Working directory for the process writing to both output streams.
+
+    Returns
+    -------
+    None
+        Compare both captured streams with the complete output of the child process.
     """
     script = """
 import sys, time
@@ -89,12 +119,23 @@ print("warning", file=sys.stderr)
 
 def test_cancellable_runner_keeps_original_deadline(tmp_path: Path) -> None:
     """
-    Each polling interval consumes part of the same process timeout budget.
+    Preserve the original timeout across cancellation polls.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Working directory for the long-running process.
+
+    Returns
+    -------
+    None
+        Check that the timeout expires without a cancellation signal.
     """
     event = Event()
     timeout = 0.25
+    runner = Runner(cancel_event=event)
     with pytest.raises(ProcessError) as error:
-        Runner(cancel_event=event).run(
+        runner.run(
             [sys.executable, "-I", "-c", "import time; time.sleep(5)"],
             cwd=tmp_path,
             timeout=timeout,

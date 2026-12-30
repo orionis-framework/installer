@@ -1,8 +1,13 @@
+"""
+Validate project inputs and destination paths before changing the filesystem.
+"""
+
 import os
 import re
 import stat
 from pathlib import Path
 import tomlkit
+from tomlkit.exceptions import ParseError
 from orionis_installer.exceptions import ValidationError
 from orionis_installer.messages import MESSAGES
 
@@ -145,7 +150,7 @@ def validate_destination(path: Path) -> Path:
         if manifest.is_file():
             try:
                 data = tomlkit.parse(manifest.read_text(encoding="utf-8"))
-            except (ValueError, tomlkit.exceptions.ParseError) as exc:
+            except (ValueError, ParseError) as exc:
                 raise ValidationError(MESSAGES["ancestor_manifest_invalid"]) from exc
             if "workspace" in data.get("tool", {}).get("uv", {}):
                 raise ValidationError(MESSAGES["ancestor_workspace_unsupported"])

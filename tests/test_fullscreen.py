@@ -17,13 +17,35 @@ from orionis_installer.ui.wizard import Wizard, _choose, _edit
 def _paint(s: Screen, w: int, h: int, ascii_only: bool = False) -> str:
     """
     Assert that a complete frame uses one fewer column than its viewport.
+
+    Parameters
+    ----------
+    s : Screen
+        Wizard state for the current frame.
+    w : int
+        Available terminal columns.
+    h : int
+        Available terminal rows.
+    ascii_only : bool, optional
+        Whether the renderer must use ASCII characters only.
+
+    Returns
+    -------
+    str
+        Rendered rows joined by newlines, with styling removed.
+
+    Raises
+    ------
+    AssertionError
+        If frame dimensions, encoding or control characters violate the contract.
     """
     text = "".join(value for _, value in render(s, w, h, ascii_only=ascii_only))
     rows = text.split("\n")
     assert len(rows) == h
     assert all(get_cwidth(line) == w - 1 for line in rows)
     assert not ascii_only or text.isascii()
-    assert "\x1b" not in text and "\r" not in text
+    assert "\x1b" not in text
+    assert "\r" not in text
     return text
 
 
@@ -46,6 +68,22 @@ def _paint(s: Screen, w: int, h: int, ascii_only: bool = False) -> str:
 def test_adaptive_layout(w: int, h: int, ascii_only: bool, tmp_path: Path) -> None:
     """
     Keep the selected option and confirmation visible at every supported size.
+
+    Parameters
+    ----------
+    w : int
+        Available terminal columns.
+    h : int
+        Available terminal rows.
+    ascii_only : bool, optional
+        Whether the terminal requires the ASCII fallback.
+    tmp_path : Path
+        Parent of the proposed application directory.
+
+    Returns
+    -------
+    None
+        Check the active selection, review controls and installation frames.
     """
     active = w >= 37 and h >= 12
     s = Screen()
@@ -74,7 +112,8 @@ def test_adaptive_layout(w: int, h: int, ascii_only: bool, tmp_path: Path) -> No
     text = _paint(s, w, h, ascii_only)
     if active:
         assert "Cancel" in text
-        assert "Enter" in text and "Esc" in text
+        assert "Enter" in text
+        assert "Esc" in text
         assert "PgUp" in text
         s.offset = s.limit
         assert "Cancel" in _paint(s, w, h, ascii_only)
@@ -87,7 +126,17 @@ def test_adaptive_layout(w: int, h: int, ascii_only: bool, tmp_path: Path) -> No
 
 def test_resize_preserves_inertia_and_review(tmp_path: Path) -> None:
     """
-    A resize must preserve the adapter and allow scrolling back into a larger frame.
+    Preserve the chosen adapter and review details across terminal resizes.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Parent of the proposed Svelte project directory.
+
+    Returns
+    -------
+    None
+        Check the selected branch and reset the scroll offset when the review fits.
     """
     q = Question(
         "frontend", MESSAGES["frontend"], [(x.value, x.value.title()) for x in Frontend], 2
@@ -107,18 +156,25 @@ def test_resize_preserves_inertia_and_review(tmp_path: Path) -> None:
     text = _paint(s, 130, 38)
     assert s.offset == s.limit == 0
     assert "inertia_svelte_1.x" in text
-    assert "Git         Yes" in text and "Migrations  No" in text
+    assert "Git         Yes" in text
+    assert "Migrations  No" in text
 
 
 def test_private_input_and_control_sequences() -> None:
     """
-    Input content and terminal commands must never appear in a password frame.
+    Keep plaintext and control sequences out of password frames.
+
+    Returns
+    -------
+    None
+        Check the Unicode and ASCII password masks and strip terminal commands.
     """
     q = Question("input", "Password", [], 0, "secret-password", 5, password=True)
     s = Screen(q, error="bad\x1b]0;title\x07")
     for w in (37, 80, 140):
         frame = _paint(s, w, 24)
-        assert "secret" not in frame and "title" not in frame
+        assert "secret" not in frame
+        assert "title" not in frame
         assert "•" in frame
         assert "*" in _paint(s, w, 24, True)
 
@@ -126,6 +182,11 @@ def test_private_input_and_control_sequences() -> None:
 def test_monochrome_caret_and_selection() -> None:
     """
     Make the current text selection and cursor visible without relying on color.
+
+    Returns
+    -------
+    None
+        Verify reverse video for both the selected suggestion and the active character.
     """
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         wizard = Wizard({}, no_color=True)
@@ -139,6 +200,11 @@ def test_monochrome_caret_and_selection() -> None:
 def test_text_editing_and_navigation() -> None:
     """
     Edit suggestions, paste a single line and navigate without implicit approval.
+
+    Returns
+    -------
+    None
+        Check the edited buffer, cursor position and highlighted menu entry.
     """
     q = Question("name", "Name", [], 0, "demo", 4, fresh=True)
     _edit(q, "text", "a")
@@ -151,7 +217,8 @@ def test_text_editing_and_navigation() -> None:
     assert q.text == "bc"
     _edit(q, "right", "")
     _edit(q, "c-u", "")
-    assert q.text == "c" and q.cursor == 0
+    assert q.text == "c"
+    assert q.cursor == 0
     _edit(q, "end", "")
     _edit(q, "c-a", "")
     _edit(q, "c-k", "")
@@ -171,6 +238,11 @@ def test_text_editing_and_navigation() -> None:
 def test_review_wrap_preserves_all_characters() -> None:
     """
     Preserve spaces, accented characters and wide glyphs in long values.
+
+    Returns
+    -------
+    None
+        Compare reconstructed text and cell widths across several line lengths.
     """
     value = "C:/workspace/東京/my app/path with spaces/Zürich/" * 12
     for width in (5, 17, 31):
@@ -181,7 +253,12 @@ def test_review_wrap_preserves_all_characters() -> None:
 
 def test_explicit_adapter_displays_its_real_branch() -> None:
     """
-    Do not promise a frontend choice if a flag has already supplied it.
+    Show the branch chosen through the explicit frontend option.
+
+    Returns
+    -------
+    None
+        Check the selected branch and the absence of an unnecessary frontend prompt.
     """
     q = Question(choices=[("inertia", "Inertia")], selected=0)
     s = Screen(q, values={"frontend": "svelte"})

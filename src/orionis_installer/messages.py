@@ -1,3 +1,7 @@
+"""
+Collect safe diagnostics for installation, configuration and recovery.
+"""
+
 MESSAGES: dict[str, str] = {
     "project_environment_missing": "uv did not create a local .venv directly inside the project.",
     "project_interpreter_missing": "The project environment has no Python interpreter.",

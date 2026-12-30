@@ -126,6 +126,23 @@ for (const ssr of [false, true]) {
 def copy_template(template: Path, staging: Path) -> None:
     """
     Copy a trusted clean checkout or export without repository or local runtime data.
+
+    Parameters
+    ----------
+    template : Path
+        Root of a trusted Inertia checkout.
+    staging : Path
+        Temporary application directory used for frontend checks.
+
+    Returns
+    -------
+    None
+        Populate the disposable application without local dependencies.
+
+    Raises
+    ------
+    ValueError
+        If the checkout contains unexpected local npm files.
     """
     validate_tree(template)
     if (template / "vendor/npm").exists():
@@ -137,6 +154,23 @@ def copy_template(template: Path, staging: Path) -> None:
 def check_plugin(staging: Path, integrity: str) -> None:
     """
     Require the official npm URL and the exact release bytes locked by the branch.
+
+    Parameters
+    ----------
+    staging : Path
+        Temporary application directory used for frontend checks.
+    integrity : str
+        Expected npm integrity string for the verified Vite plugin tarball.
+
+    Returns
+    -------
+    None
+        Accept the matching registry URL and integrity value.
+
+    Raises
+    ------
+    ValueError
+        If the locked plugin source or integrity differs from the release.
     """
     lock = json.loads((staging / "package-lock.json").read_bytes())
     plugin = lock["packages"]["node_modules/@orionis-framework/vite-plugin"]
@@ -196,6 +230,11 @@ def check_application(staging: Path, python: Path) -> None:
         Generated application with compiled browser and renderer assets.
     python : Path
         Interpreter of the isolated framework installation.
+
+    Returns
+    -------
+    None
+        Complete the schema and application checks in the temporary environment.
     """
     env = isolated_environment(cwd=staging)
     for command in (["migrate"], ["auth:migrate"], ["tests", "--no-panel"]):
@@ -209,6 +248,57 @@ def check_application(staging: Path, python: Path) -> None:
     production.extend(("APP_DEBUG=False", "APP_ENV=production"))
     dotenv.write_text("\n".join(production) + "\n", encoding="utf-8")
     subprocess.run([python, "-c", CHECK_PAGE], cwd=staging, env=env, check=True, timeout=180)
+
+
+def _build_client(staging: Path, npm: str, node: str, env: dict[str, str], entry: str) -> None:
+    """
+    Build the client and SSR bundles and exercise the Vite development server.
+
+    Parameters
+    ----------
+    staging : Path
+        Temporary checkout for a single frontend.
+    npm : str
+        Absolute path to the npm launcher.
+    node : str
+        Absolute path to the Node.js runtime.
+    env : dict[str, str]
+        Isolated package manager and process environment.
+    entry : str
+        Relative TypeScript entry to check in the Vite manifest.
+
+    Returns
+    -------
+    None
+        Verify the generated bundles and development server lifecycle.
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        If a build, type check or Vite probe exits unsuccessfully.
+    subprocess.TimeoutExpired
+        If a build or probe exceeds its time limit.
+    """
+    for command in (
+        ["ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+        ["run", "check"],
+        ["run", "build"],
+        ["run", "build:ssr"],
+    ):
+        subprocess.run(
+            [npm, *command],
+            cwd=staging,
+            env=env,
+            check=True,
+            timeout=900 if command[0] == "ci" else 300,
+        )
+    subprocess.run(
+        [node, "--input-type=module", "-e", CHECK_VITE, entry],
+        cwd=staging,
+        env=env,
+        check=True,
+        timeout=180,
+    )
 
 
 def verify_preview(
@@ -229,6 +319,11 @@ def verify_preview(
         Framework wheel for isolated application checks.
     archive : Path or None
         Plugin tarball to verify against each generated lockfile.
+
+    Returns
+    -------
+    None
+        Finish verification of the browser and server builds for each adapter.
     """
     env = isolated_environment(cwd=Path.cwd(), excluded_roots=(template,))
     with TemporaryDirectory(prefix="orionis preview ") as tmp:
@@ -275,26 +370,7 @@ def verify_preview(
                         check=True,
                         timeout=120,
                     )
-            for command in (
-                ["ci", "--ignore-scripts", "--no-audit", "--no-fund"],
-                ["run", "check"],
-                ["run", "build"],
-                ["run", "build:ssr"],
-            ):
-                subprocess.run(
-                    [npm, *command],
-                    cwd=staging,
-                    env=env,
-                    check=True,
-                    timeout=900 if command[0] == "ci" else 300,
-                )
-            subprocess.run(
-                [node, "--input-type=module", "-e", CHECK_VITE, entry],
-                cwd=staging,
-                env=env,
-                check=True,
-                timeout=180,
-            )
+            _build_client(staging, npm, node, env, entry)
             interpreter = python if wheel else staging / ".venv" / python.relative_to(venv)
             check_application(staging, interpreter)
             print(f"{frontend.value}: client, renderer and production document verified")
@@ -303,6 +379,11 @@ def verify_preview(
 def main() -> None:
     """
     Validate local release inputs before running the Inertia preview.
+
+    Returns
+    -------
+    None
+        Complete the selected checks or propagate a validation failure.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(

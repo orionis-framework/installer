@@ -1,3 +1,7 @@
+"""
+Isolate child processes and release their resources on failure or cancellation.
+"""
+
 from __future__ import annotations
 import ctypes
 import os
@@ -6,7 +10,7 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from orionis_installer.messages import MESSAGES
@@ -101,7 +105,7 @@ def _within(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
 
 
-def _trusted_path(path: str, cwd: Path, excluded_roots: Sequence[Path] = ()) -> str:  # NOSONAR
+def _trusted_path(path: str, cwd: Path, excluded_roots: Sequence[Path] = ()) -> str:
     """
     Filter executable search entries outside controlled exclusions.
 
@@ -135,6 +139,42 @@ def _trusted_path(path: str, cwd: Path, excluded_roots: Sequence[Path] = ()) -> 
     return os.pathsep.join(entries)
 
 
+def _allowed_environment(
+    source: Mapping[str, str], executable: Path | None
+) -> tuple[str, dict[str, str]]:
+    """
+    Filter environment variables according to the trusted executable name.
+
+    Parameters
+    ----------
+    source : Mapping[str, str]
+        Unfiltered variables supplied by the caller.
+    executable : Path or None
+        Absolute path of the program, when known.
+
+    Returns
+    -------
+    tuple[str, dict[str, str]]
+        Program name and the subset of variables permitted for this program.
+    """
+    name = executable.name if executable is not None and executable.is_absolute() else ""
+    if os.name == "nt":
+        name = name.casefold()
+        if name.endswith((".exe", ".com")):
+            name = name[:-4]
+    allowed = _ENVIRONMENT_ALLOWLIST
+    if name in {"git", "uv"}:
+        allowed |= _NETWORK_ALLOWLIST
+    if name == "uv":
+        allowed |= _UV_ALLOWLIST
+    result: dict[str, str] = {}
+    for key, value in source.items():
+        normalized = key.upper()
+        if normalized in allowed or (name == "uv" and _INDEX_CREDENTIAL.fullmatch(normalized)):
+            result[key if os.name != "nt" else normalized] = value
+    return name, result
+
+
 def isolated_environment(
     base: Mapping[str, str] | None = None,
     *,
@@ -165,21 +205,7 @@ def isolated_environment(
         Allowlisted network, OS and uv settings with fixed isolation flags.
     """
     source = os.environ if base is None else base
-    name = executable.name if executable is not None and executable.is_absolute() else ""
-    if os.name == "nt":
-        name = name.casefold()
-        if name.endswith((".exe", ".com")):
-            name = name[:-4]
-    allowed = _ENVIRONMENT_ALLOWLIST
-    if name in {"git", "uv"}:
-        allowed |= _NETWORK_ALLOWLIST
-    if name == "uv":
-        allowed |= _UV_ALLOWLIST
-    result: dict[str, str] = {}
-    for key, value in source.items():
-        normalized = key.upper()
-        if normalized in allowed or (name == "uv" and _INDEX_CREDENTIAL.fullmatch(normalized)):
-            result[key if os.name != "nt" else normalized] = value
+    name, result = _allowed_environment(source, executable)
     path_key = next((key for key in result if key.upper() == "PATH"), "PATH")
     result[path_key] = _trusted_path(result.get(path_key, ""), cwd or Path.cwd(), excluded_roots)
     if name == "uv":
@@ -213,7 +239,37 @@ def isolated_environment(
     return result
 
 
-def resolve_executable(  # NOSONAR
+def _resolve_candidate(
+    candidate: Path, current_directory: Path, roots: Sequence[Path]
+) -> Path | None:
+    """
+    Check the resolved binary against local paths and excluded roots.
+
+    Parameters
+    ----------
+    candidate : Path
+        Potential executable in a trusted search directory.
+    current_directory : Path
+        Resolved working directory excluded from lookup.
+    roots : Sequence[Path]
+        Resolved directory trees barred from providing executables.
+
+    Returns
+    -------
+    Path or None
+        Verified absolute file path, or None when the candidate is not allowed.
+    """
+    if not candidate.is_file():
+        return None
+    resolved = candidate.resolve()
+    if resolved.parent == current_directory or any(_within(resolved, root) for root in roots):
+        return None
+    if os.name == "nt" or os.access(resolved, os.X_OK):
+        return resolved
+    return None
+
+
+def resolve_executable(
     name: str,
     cwd: Path,
     *,
@@ -258,16 +314,9 @@ def resolve_executable(  # NOSONAR
         if not directory:
             continue
         for filename in names:
-            candidate = Path(directory, filename)
-            if not candidate.is_file():
-                continue
-            resolved = candidate.resolve()
-            if resolved.parent == current_directory or any(
-                _within(resolved, root) for root in roots
-            ):
-                continue
-            if os.name == "nt" or os.access(resolved, os.X_OK):
-                return resolved
+            match = _resolve_candidate(Path(directory, filename), current_directory, roots)
+            if match is not None:
+                return match
     return None
 
 
@@ -284,6 +333,11 @@ class _WindowsJob:
         ----------
         process : subprocess.Popen[str]
             Newly created suspended process owned by the runner.
+
+        Returns
+        -------
+        None
+            Initialize the instance for subsequent operations.
 
         Raises
         ------
@@ -370,6 +424,11 @@ class _WindowsJob:
     def close(self) -> None:
         """
         Release the job and terminate its owned descendants.
+
+        Returns
+        -------
+        None
+            Release the job handle if it is still open.
         """
         if self.handle:
             self.kernel.CloseHandle(self.handle)
@@ -388,6 +447,11 @@ def _resume_windows_process(process: subprocess.Popen[str]) -> None:
     ----------
     process : subprocess.Popen[str]
         Newly created child already assigned to the runner's private job.
+
+    Returns
+    -------
+    None
+        Allow execution after the child belongs to the job object.
 
     Raises
     ------
@@ -457,7 +521,7 @@ def _resume_windows_process(process: subprocess.Popen[str]) -> None:
 
 
 @contextmanager
-def _defer_spawn_interrupt() -> Iterator[None]:
+def _defer_spawn_interrupt() -> Generator[None]:
     """
     Defer Ctrl+C until the newly spawned process has an owned lifetime.
 
@@ -477,16 +541,21 @@ def _defer_spawn_interrupt() -> Iterator[None]:
     previous = signal.getsignal(signal.SIGINT)
     interrupted = False
 
-    def remember_interrupt(signum: int, frame: object) -> None:
+    def remember_interrupt(_signum: int, _frame: object) -> None:
         """
         Record an interrupt without interrupting child ownership setup.
 
         Parameters
         ----------
-        signum : int
+        _signum : int
             Delivered interrupt signal number.
-        frame : object
+        _frame : object
             Interpreter frame supplied by the signal machinery.
+
+        Returns
+        -------
+        None
+            Defer interruption until the new child can be stopped safely.
         """
         nonlocal interrupted
         interrupted = True
@@ -520,6 +589,11 @@ class Runner:
             Environment snapshot; use the current environment when omitted.
         cancel_event : threading.Event or None, optional
             Signal from the interactive terminal to stop the worker's native tools.
+
+        Returns
+        -------
+        None
+            Initialize the instance for subsequent operations.
         """
         self.environ = dict(os.environ if environ is None else environ)
         self._cancel_event = cancel_event
@@ -527,6 +601,16 @@ class Runner:
     def _checkCancelled(self) -> None:
         """
         Stop this operation and any later launches once the user cancels.
+
+        Returns
+        -------
+        None
+            Allow execution to continue while cancellation is unset.
+
+        Raises
+        ------
+        Cancelled
+            If cancellation was requested by the interactive session.
         """
         if self._cancel_event is not None and self._cancel_event.is_set():
             raise Cancelled(MESSAGES["process_cancelled"])
@@ -534,6 +618,25 @@ class Runner:
     def _communicate(self, process: subprocess.Popen[str], timeout: float) -> tuple[str, str]:
         """
         Drain both pipes while observing cancellation under one fixed timeout.
+
+        Parameters
+        ----------
+        process : subprocess.Popen[str]
+            Running child with captured standard output and error streams.
+        timeout : float
+            Total number of seconds allowed for both streams to finish.
+
+        Returns
+        -------
+        tuple[str, str]
+            Captured standard output and standard error, respectively.
+
+        Raises
+        ------
+        Cancelled
+            If the user interrupts the running command.
+        subprocess.TimeoutExpired
+            If the command exceeds the total time limit.
         """
         if self._cancel_event is None:
             return process.communicate(timeout=timeout)
@@ -593,7 +696,48 @@ class Runner:
         """
         return self._run(argv, cwd=cwd, timeout=timeout, env=env, check=check)
 
-    def _run(  # NOSONAR
+    @staticmethod
+    def _validateCommand(
+        argv: Sequence[str | Path], cwd: Path, timeout: float
+    ) -> tuple[list[str], Path, Path]:
+        """
+        Validate process arguments, executable path, working directory and timeout.
+
+        Parameters
+        ----------
+        argv : Sequence[str or Path]
+            Argument vector starting with the absolute executable path.
+        cwd : Path
+            Required working directory for the child.
+        timeout : float
+            Maximum runtime in seconds.
+
+        Returns
+        -------
+        tuple[list[str], Path, Path]
+            String arguments, executable and canonical working directory.
+
+        Raises
+        ------
+        ValueError
+            If arguments, working directory or timeout are invalid.
+        ProcessError
+            If the executable is relative or a shell wrapper.
+        """
+        if isinstance(argv, (str, bytes)) or not argv:
+            raise ValueError(MESSAGES["process_arguments_invalid"])
+        arguments = [str(argument) for argument in argv]
+        if any("\x00" in argument for argument in arguments):
+            raise ValueError(MESSAGES["process_arguments_null"])
+        executable = Path(arguments[0])
+        if not executable.is_absolute() or executable.suffix.lower() in {".cmd", ".bat"}:
+            raise ProcessError(MESSAGES["process_executable_invalid"])
+        working_directory = Path(cwd).resolve(strict=True)
+        if not working_directory.is_dir() or timeout <= 0:
+            raise ValueError(MESSAGES["process_working_directory_invalid"])
+        return arguments, executable, working_directory
+
+    def _run(
         self,
         argv: Sequence[str | Path],
         *,
@@ -632,17 +776,7 @@ class Runner:
         ValueError
             If the supplied arguments, directory or timeout are invalid.
         """
-        if isinstance(argv, (str, bytes)) or not argv:
-            raise ValueError(MESSAGES["process_arguments_invalid"])
-        arguments = [str(argument) for argument in argv]
-        if any("\x00" in argument for argument in arguments):
-            raise ValueError(MESSAGES["process_arguments_null"])
-        executable = Path(arguments[0])
-        if not executable.is_absolute() or executable.suffix.lower() in {".cmd", ".bat"}:
-            raise ProcessError(MESSAGES["process_executable_invalid"])
-        working_directory = Path(cwd).resolve(strict=True)
-        if not working_directory.is_dir() or timeout <= 0:
-            raise ValueError(MESSAGES["process_working_directory_invalid"])
+        arguments, executable, working_directory = self._validateCommand(argv, cwd, timeout)
         environment = isolated_environment(
             self.environ,
             cwd=working_directory,
@@ -713,6 +847,11 @@ class Runner:
             Child process created by this runner.
         job : _WindowsJob or None
             Windows descendant ownership handle, when available.
+
+        Returns
+        -------
+        None
+            Release the owned process group and reap the leader.
         """
         if os.name == "nt":
             if job is not None:

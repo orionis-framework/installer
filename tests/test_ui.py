@@ -37,6 +37,11 @@ class EncodedStream(io.StringIO):
         ----------
         encoding : str
             Encoding reported to Rich during output negotiation.
+
+        Returns
+        -------
+        None
+            Initialize the in-memory stream with its advertised encoding.
         """
         super().__init__()
         self._encoding = encoding
@@ -70,6 +75,11 @@ def test_redirected_wizard_respects_width_and_encoding(
         Encoding supported by the redirected stream.
     monkeypatch : pytest.MonkeyPatch
         Environment control for testing contradictory color settings.
+
+    Returns
+    -------
+    None
+        Check the captured output width and final progress summary.
     """
     monkeypatch.setenv("FORCE_COLOR", "1")
     stream = EncodedStream(encoding)
@@ -93,6 +103,11 @@ def test_output_sanitizes_controls_without_color(monkeypatch: pytest.MonkeyPatch
     ----------
     monkeypatch : pytest.MonkeyPatch
         Environment control for the standard NO_COLOR preference.
+
+    Returns
+    -------
+    None
+        Check that safe text survives while injected controls and color codes are removed.
     """
     monkeypatch.setenv("NO_COLOR", "1")
     stream = io.StringIO()
@@ -109,6 +124,11 @@ def test_output_sanitizes_controls_without_color(monkeypatch: pytest.MonkeyPatch
 def test_number_shortcuts_reach_every_stack() -> None:
     """
     Select each catalog entry by number and explicitly confirm with Enter.
+
+    Returns
+    -------
+    None
+        Compare each confirmed selection with its corresponding catalog entry.
     """
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         prompts = Prompts(no_color=True)
@@ -123,6 +143,18 @@ def test_number_shortcuts_reach_every_stack() -> None:
 def test_interactive_frontend_menu(width: int, encoding: str) -> None:
     """
     Render the actual selector using a small terminal or a wide branch catalog.
+
+    Parameters
+    ----------
+    width : int
+        Column count reported by the simulated terminal.
+    encoding : str
+        Character encoding reported by the terminal output.
+
+    Returns
+    -------
+    None
+        Check the frontend choices, keyboard hints and branch details that fit.
     """
     choices = [(item.value, item.value.title()) for item in Frontend]
     output = DummyOutput()
@@ -137,8 +169,11 @@ def test_interactive_frontend_menu(width: int, encoding: str) -> None:
         assert Prompts(no_color=True).select(MESSAGES["frontend"], choices, "vue") == "svelte"
     rendered = "".join(call.args[0] for call in write.call_args_list)
     rendered.encode(encoding)
-    assert "Vue" in rendered and "React" in rendered and "Svelte" in rendered
-    assert "Enter" in rendered and "Ctrl+C" in rendered
+    assert "Vue" in rendered
+    assert "React" in rendered
+    assert "Svelte" in rendered
+    assert "Enter" in rendered
+    assert "Ctrl+C" in rendered
     if width >= 80:
         assert all(source.branch in rendered for source in INERTIA_SOURCES.values())
         assert "resources/js/app.ts" in rendered
@@ -150,6 +185,16 @@ def test_interactive_frontend_menu(width: int, encoding: str) -> None:
 def test_confirmation_requires_explicit_enter(shortcut: str) -> None:
     """
     Handle either case of the displayed choice without accepting on keypress.
+
+    Parameters
+    ----------
+    shortcut : str
+        Uppercase or lowercase confirmation key sent to the prompt.
+
+    Returns
+    -------
+    None
+        Check that Enter accepts the selection and Ctrl+C cancels it.
     """
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         prompts = Prompts(no_color=True)
@@ -164,6 +209,11 @@ def test_confirmation_requires_explicit_enter(shortcut: str) -> None:
 def test_branch_alignment_and_terminal_safety() -> None:
     """
     Align branch metadata beside wide captions and drop terminal commands.
+
+    Returns
+    -------
+    None
+        Check the visible row widths, default marker and current selection.
     """
     fragments = selector_text(
         [("a", "测试"), ("b", "Beta\x1b]52;c;never-print\x07")],
@@ -172,18 +222,32 @@ def test_branch_alignment_and_terminal_safety() -> None:
         width=56,
         branches={"a": "first", "b": "second\x1b[2J"},
     )
-    text = "".join(chunk for _, chunk in fragments)
-    assert "never-print" not in text and "\x1b" not in text
+    text = "".join(fragment[1] for fragment in fragments)
+    assert "never-print" not in text
+    assert "\x1b" not in text
     first, second = text.splitlines()
     assert get_cwidth(first.split("first")[0]) == get_cwidth(second.split("second")[0])
     assert get_cwidth(second) == 56
-    assert "❯" in second and "(default)" in first
+    assert "❯" in second
+    assert "(default)" in first
 
 
 @pytest.mark.parametrize("frontend", list(Frontend))
 def test_inertia_summary_and_launch(tmp_path: Path, frontend: Frontend) -> None:
     """
     Identify the selected branch before installation and offer Vite in development.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Destination used in the simulated installation result.
+    frontend : Frontend
+        Client selected for the Inertia application.
+
+    Returns
+    -------
+    None
+        Check the branch, Node requirement and development server command.
     """
     stream = EncodedStream("utf-8")
     ui = UI(file=stream, width=80, no_color=True)
@@ -193,8 +257,10 @@ def test_inertia_summary_and_launch(tmp_path: Path, frontend: Frontend) -> None:
     ui.summary(plan)
     review = stream.getvalue()
     assert "10 official templates" in review
-    assert "█▀▀█" in review and "[01  Application]" in review
-    assert frontend.value.title() in review and plan.source.branch in review
+    assert "█▀▀█" in review
+    assert "[01  Application]" in review
+    assert frontend.value.title() in review
+    assert plan.source.branch in review
     assert "\x1b" not in review
     ui.final(
         InstallationResult(
@@ -202,7 +268,8 @@ def test_inertia_summary_and_launch(tmp_path: Path, frontend: Frontend) -> None:
         )
     )
     launch = stream.getvalue()[len(review) :]
-    assert plan.source.branch in launch and "Node 24" in launch
+    assert plan.source.branch in launch
+    assert "Node 24" in launch
     assert "uv run orionis serve --hot" in launch
 
 
@@ -217,6 +284,11 @@ def test_number_shortcut_can_be_cancelled(cancel_key: str, failure: type[BaseExc
         Ctrl+C or Ctrl+D terminal input.
     failure : type[BaseException]
         Expected cancellation signal returned by the prompt application.
+
+    Returns
+    -------
+    None
+        Verify that cancellation propagates the expected terminal exception.
     """
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         pipe.send_text("7" + cancel_key)
@@ -228,6 +300,11 @@ def test_number_shortcut_can_be_cancelled(cancel_key: str, failure: type[BaseExc
 def test_failed_progress_retains_completed_and_unstarted_stages() -> None:
     """
     Record actual durations without reporting unexecuted stages as complete.
+
+    Returns
+    -------
+    None
+        Check stage status and recorded durations after the controlled failure.
     """
     stream = io.StringIO()
     with patch("orionis_installer.ui.output.time.monotonic", return_value=10.0) as clock:
@@ -236,6 +313,16 @@ def test_failed_progress_retains_completed_and_unstarted_stages() -> None:
         def run_stages() -> None:
             """
             Interrupt configuration after a completed download.
+
+            Returns
+            -------
+            None
+                The simulated error interrupts the second stage.
+
+            Raises
+            ------
+            RuntimeError
+                When configuration begins after the first stage succeeds.
             """
             with progress:
                 progress.step("Download")
@@ -269,6 +356,11 @@ def test_progress_rendering_preserves_stage_details(
         Output encoding selecting ASCII indicators or Unicode spinners.
     state : State
         Status of the second stage in the rendered timeline.
+
+    Returns
+    -------
+    None
+        Compare the rendered status and timings with the recorded stage data.
     """
     stream = EncodedStream(encoding)
     progress = UI(file=stream, width=width, no_color=True).progress()
@@ -304,6 +396,11 @@ def test_worker_guidance_prepares_queue_before_consuming(tmp_path: Path) -> None
     ----------
     tmp_path : Path
         Published application directory with its selected queue backend.
+
+    Returns
+    -------
+    None
+        Check the migration order, worker commands and absence of private settings.
     """
     (tmp_path / ".env").write_text(
         "QUEUE_CONNECTION=database\nDB_PASSWORD=never-print-this\n", encoding="utf-8"
@@ -336,6 +433,11 @@ def test_service_guidance_matches_the_installed_stack(tmp_path: Path, stack: Sta
         Published application's directory.
     stack : Stack
         Service stack used to determine its launch instructions.
+
+    Returns
+    -------
+    None
+        Check the startup command and any stack-specific connection guidance.
     """
     result = InstallationResult(
         InstallationPlan("service", tmp_path, stack=stack),
@@ -362,6 +464,11 @@ def test_incomplete_installation_offers_recovery_only(tmp_path: Path) -> None:
     ----------
     tmp_path : Path
         Published project whose dependency installation failed.
+
+    Returns
+    -------
+    None
+        Verify that the output presents recovery steps and omits the server command.
     """
     stream = io.StringIO()
     result = InstallationResult(

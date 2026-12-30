@@ -1,3 +1,7 @@
+"""
+Define interface labels, driver descriptions and command help.
+"""
+
 from orionis_installer.models import STACKS
 
 MESSAGES = {
@@ -59,7 +63,7 @@ MESSAGES = {
     "stage_dependencies": "Dependencies",
     "stage_verification": "Verification",
     "text_hint": "Enter to continue  /  Ctrl+C to cancel",
-    "password_hint": "Input hidden  /  Enter to continue  /  Ctrl+C to cancel",  # NOSONAR
+    "masked_input_hint": "Input hidden  /  Enter to continue  /  Ctrl+C to cancel",
     "unexpected": (
         "Unexpected installation error. A published project is preserved; "
         "review its state and use 'uv sync --python 3.14' to recover an incomplete installation."

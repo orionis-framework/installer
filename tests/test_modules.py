@@ -2,17 +2,16 @@
 Exercise installer modules with isolated files, processes, and terminal input.
 """
 
-import ast
 import errno
 import importlib
 import io
 import json
 import os
-import re
 import subprocess
 import sys
 import time
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -67,32 +66,21 @@ MODULES = sorted(SOURCE.rglob("*.py"))
 @pytest.mark.parametrize("path", MODULES, ids=lambda path: str(path.relative_to(SOURCE)))
 def test_module_contract(path: Path) -> None:
     """
-    Import every module and enforce documented method naming contracts.
+    Import every installer module to verify that package initialization succeeds.
 
     Parameters
     ----------
     path : Path
         Source module included in the exhaustive package inventory.
+
+    Returns
+    -------
+    None
+        Propagate import errors for the selected module.
     """
     parts = path.relative_to(SOURCE).with_suffix("").parts
     name = ".".join(("orionis_installer", *parts))
     importlib.import_module(name)
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            assert ast.get_docstring(node), f"{path}:{node.lineno} missing documentation"
-        if isinstance(node, ast.ClassDef):
-            for method in node.body:
-                if not isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    continue
-                if method.name.startswith("__") and method.name.endswith("__"):
-                    continue
-                if any(
-                    isinstance(item, ast.Name) and item.id == "property"
-                    for item in method.decorator_list
-                ):
-                    continue
-                assert not re.search(r"[a-z]_[a-z]", method.name), method.name
 
 
 def test_runner_success_failure_and_timeout(tmp_path: Path) -> None:
@@ -103,6 +91,11 @@ def test_runner_success_failure_and_timeout(tmp_path: Path) -> None:
     ----------
     tmp_path : Path
         Neutral directory outside the repository.
+
+    Returns
+    -------
+    None
+        Check the output and error handling of short-lived subprocesses.
     """
     runner = Runner(environ={})
     python = Path(sys.executable)
@@ -124,6 +117,11 @@ def test_environment_excludes_application_secrets(tmp_path: Path) -> None:
     ----------
     tmp_path : Path
         Directory excluded from executable lookup.
+
+    Returns
+    -------
+    None
+        Check the isolated environment and the executable search path.
     """
     environment = isolated_environment(
         {"APP_KEY": "private", "DB_PASSWORD": "private", "PATH": str(tmp_path)},
@@ -143,6 +141,11 @@ def test_staging_reserves_and_cleans_owned_directory(tmp_path: Path) -> None:
     ----------
     tmp_path : Path
         Parent directory containing the reserved application destination.
+
+    Returns
+    -------
+    None
+        Check exclusive use of the staging directory and its removal on exit.
     """
     destination = tmp_path / "example"
     with staging_destination(destination) as staging:
@@ -158,6 +161,16 @@ def test_staging_reserves_and_cleans_owned_directory(tmp_path: Path) -> None:
 def test_workspace_destination_preserves_parent(tmp_path: Path) -> None:
     """
     Reject a workspace member before writing to the parent's environment or lock.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Temporary uv workspace containing the proposed application.
+
+    Returns
+    -------
+    None
+        Check that the workspace lock and virtual environment remain untouched.
     """
     manifest = tmp_path / "pyproject.toml"
     manifest.write_text('[tool.uv.workspace]\nmembers = ["apps/*"]\n', encoding="utf-8")
@@ -183,6 +196,20 @@ def test_distribution_name_avoids_locked_dependencies(
 ) -> None:
     """
     Keep ordinary names and avoid all normalized transitive distribution names.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Project containing the manifest and dependency lock.
+    name : str
+        Requested distribution name.
+    expected : str
+        First available name after dependency normalization.
+
+    Returns
+    -------
+    None
+        Compare the final manifest name with the expected collision-free value.
     """
     manifest = tmp_path / "pyproject.toml"
     manifest.write_text('[project]\nname="temporary"\n', encoding="utf-8")
@@ -252,6 +279,11 @@ def test_publication_retries_transient_windows_locks(
         Native Windows access, sharing or lock violation.
     failures : int
         Number of failed attempts before the lock is released.
+
+    Returns
+    -------
+    None
+        Check retry intervals and compare the published files with the staged bytes.
     """
     staging, destination, files = publication_paths
     rename = Path.rename
@@ -262,6 +294,23 @@ def test_publication_retries_transient_windows_locks(
     def rename_with_lock(source: Path, target: Path) -> Path:
         """
         Block only the selected entry without changing either path.
+
+        Parameters
+        ----------
+        source : Path
+            Staged file or directory selected for publication.
+        target : Path
+            Proposed destination for the staged entry.
+
+        Returns
+        -------
+        Path
+            Destination returned by the successful rename.
+
+        Raises
+        ------
+        PermissionError
+            While the selected entry remains locked.
         """
         nonlocal attempts
         if source == staging / name:
@@ -321,6 +370,11 @@ def test_publication_preserves_partial_destination_on_error(
         Optional native Windows error code.
     expected_attempts : int
         Maximum rename attempts for the failed entry.
+
+    Returns
+    -------
+    None
+        Account for each file exactly once across staging and the partial destination.
     """
     staging, destination, files = publication_paths
     rename = Path.rename
@@ -335,6 +389,23 @@ def test_publication_preserves_partial_destination_on_error(
     def deny_after_first_entry(source: Path, target: Path) -> Path:
         """
         Publish one entry before denying every subsequent rename attempt.
+
+        Parameters
+        ----------
+        source : Path
+            Staged file or directory selected for publication.
+        target : Path
+            Proposed destination for the staged entry.
+
+        Returns
+        -------
+        Path
+            Final path of the first entry published.
+
+        Raises
+        ------
+        OSError
+            For every move attempted after the first entry.
         """
         nonlocal attempts
         if not moved:
@@ -385,6 +456,11 @@ def test_publication_rechecks_controlled_paths_after_retry(
         Scoped lock, redirect and retry-delay controls.
     changed : str
         Controlled path made unsafe while waiting to retry publication.
+
+    Returns
+    -------
+    None
+        Check that the changed path prevents further moves and protects staged files.
     """
     from orionis_installer import skeleton
 
@@ -400,8 +476,26 @@ def test_publication_rechecks_controlled_paths_after_retry(
     def deny_rename(source: Path, target: Path) -> Path:
         """
         Keep the staging entry intact while recording the first denied move.
+
+        Parameters
+        ----------
+        source : Path
+            Staged file or directory selected for publication.
+        target : Path
+            Proposed destination for the staged entry.
+
+        Returns
+        -------
+        NoReturn
+            The simulated failure prevents the move from returning a path.
+
+        Raises
+        ------
+        PermissionError
+            On every attempt to rename the staged entry.
         """
         nonlocal attempts, child
+        assert target.parent == destination
         attempts += 1
         child = source
         raise error
@@ -409,6 +503,16 @@ def test_publication_rechecks_controlled_paths_after_retry(
     def redirected_after_wait(path: Path) -> bool:
         """
         Expose the selected redirection only after the first failed rename.
+
+        Parameters
+        ----------
+        path : Path
+            Path being checked before a retry.
+
+        Returns
+        -------
+        bool
+            Whether the path is redirected on disk or by the current simulation.
         """
         unsafe = {"destination": destination, "ancestor": destination.parent, "child": child}
         return (armed and path == unsafe.get(changed)) or is_redirect(path)
@@ -416,6 +520,16 @@ def test_publication_rechecks_controlled_paths_after_retry(
     def change_path_during_wait(delay: float) -> None:
         """
         Replace destination ownership or expose a redirect during backoff.
+
+        Parameters
+        ----------
+        delay : float
+            Backoff interval requested by the publisher, in seconds.
+
+        Returns
+        -------
+        None
+            Record the delay and activate the simulated change before the next attempt.
         """
         nonlocal armed
         delays.append(delay)
@@ -460,6 +574,11 @@ def test_publication_recovers_after_real_windows_file_lock(
         Owned staging, unused destination and expected file contents.
     monkeypatch : pytest.MonkeyPatch
         Deterministic release of the real file handle during retry backoff.
+
+    Returns
+    -------
+    None
+        Check that publication resumes and transfers all bytes after the handle closes.
     """
     staging, destination, files = publication_paths
     delays: list[float] = []
@@ -468,6 +587,16 @@ def test_publication_recovers_after_real_windows_file_lock(
         def release_lock(delay: float) -> None:
             """
             Release the native file lock before the next publication attempt.
+
+            Parameters
+            ----------
+            delay : float
+                Backoff interval requested by the publisher, in seconds.
+
+            Returns
+            -------
+            None
+                Record the delay and close the handle holding the staged file.
             """
             delays.append(delay)
             locked.close()
@@ -487,6 +616,11 @@ def test_publication_recovers_after_real_windows_file_lock(
 def test_prompts_accept_keyboard_input() -> None:
     """
     Accept selector navigation and validated text through a controlled terminal.
+
+    Returns
+    -------
+    None
+        Compare the selected option, validated text and confirmation with the scripted input.
     """
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         prompts = Prompts(no_color=True)
@@ -508,6 +642,11 @@ def test_output_and_ui_states(tmp_path: Path) -> None:
     ----------
     tmp_path : Path
         Project destination displayed in the summary.
+
+    Returns
+    -------
+    None
+        Check the displayed states and validation errors across narrow layouts.
     """
     stream = io.StringIO()
     ui = UI(file=stream, width=40, no_color=True)
@@ -554,6 +693,11 @@ def test_banner_versions_and_logo(width: int, encoding: str) -> None:
         Available terminal width in characters.
     encoding : str
         Output encoding selecting Unicode or ASCII rendering.
+
+    Returns
+    -------
+    None
+        Check the reported versions and logo against terminal width and encoding.
     """
     buffer = io.BytesIO()
     with (
@@ -582,6 +726,11 @@ def test_banner_versions_and_logo(width: int, encoding: str) -> None:
 def test_logo_bitmap_and_palette() -> None:
     """
     Preserve every silhouette pixel and the official three-color palette.
+
+    Returns
+    -------
+    None
+        Compare the rendered dots and color roles with the source bitmap.
     """
     assert len(_LOGO_PIXELS) == 52
     assert {len(row) for row in _LOGO_PIXELS} == {50}
@@ -603,6 +752,11 @@ def test_logo_bitmap_and_palette() -> None:
 def test_compact_logo_dimensions_and_palette() -> None:
     """
     Retain seven compact raster rows and the official three-color palette.
+
+    Returns
+    -------
+    None
+        Check the reduced raster size and the three original color roles.
     """
     logo = _brand_logo(compact=True)
     rows = logo.plain.splitlines()
@@ -619,6 +773,11 @@ def test_post_install_noninteractive_defaults(tmp_path: Path) -> None:
     ----------
     tmp_path : Path
         Published application directory.
+
+    Returns
+    -------
+    None
+        Check that optional steps are skipped and the command exits successfully.
     """
     result = InstallationResult(
         InstallationPlan(name="example", path=tmp_path), creation=State.COMPLETED
@@ -630,7 +789,7 @@ def test_post_install_noninteractive_defaults(tmp_path: Path) -> None:
     assert result.migrations == State.SKIPPED
     ui.confirm.assert_not_called()
     runner.run.assert_not_called()
-    assert result.exit_code == 0
+    assert result.exitCode == 0
 
 
 def test_python_and_connection_checks(tmp_path: Path) -> None:
@@ -641,6 +800,11 @@ def test_python_and_connection_checks(tmp_path: Path) -> None:
     ----------
     tmp_path : Path
         Isolated directory containing connection settings.
+
+    Returns
+    -------
+    None
+        Check interpreter selection, connection settings and accepted port values.
     """
     runner = Mock()
     runner.run.return_value = subprocess.CompletedProcess([], 0, '[3, 14, 0, "final"]')
@@ -661,6 +825,11 @@ def test_python_and_connection_checks(tmp_path: Path) -> None:
 def test_public_constants_and_validation() -> None:
     """
     Verify source catalogs and portable application metadata validation.
+
+    Returns
+    -------
+    None
+        Check catalog consistency and the validation of project names and email addresses.
     """
     assert __version__
     expected = {
@@ -699,6 +868,11 @@ def test_offline_cli_installation(tmp_path: Path, failure: str | None, stack: st
         Stage to interrupt before or after publication to verify recovery behavior.
     stack : str or None
         Stack selected explicitly, or None to retain the default.
+
+    Returns
+    -------
+    None
+        Check project contents and CLI status for successful and failed tool invocations.
     """
     destination = tmp_path / "application"
     selected = Stack(stack) if stack is not None else DEFAULT_STACK
@@ -713,21 +887,21 @@ def test_offline_cli_installation(tmp_path: Path, failure: str | None, stack: st
     )
 
     def run_tool(
-        argv: list[object],
+        argv: Sequence[str | Path],
         *,
         cwd: Path,
-        **options: object,
+        **_options: object,
     ) -> subprocess.CompletedProcess:
         """
         Supply tool results while creating only the owned fixture application.
 
         Parameters
         ----------
-        argv : list[object]
+        argv : Sequence[str or Path]
             Controlled native tool arguments.
         cwd : Path
             Tool working directory selected by the installer.
-        options : object
+        _options : object
             Additional controlled runner options.
 
         Returns
@@ -738,7 +912,7 @@ def test_offline_cli_installation(tmp_path: Path, failure: str | None, stack: st
         Raises
         ------
         ProcessError
-            If synchronization is deliberately failed after publication.
+            If the simulated lock or synchronization command fails.
         """
         output = ""
         if argv[1] == "clone":

@@ -1,3 +1,8 @@
+"""
+Define installer failures and their process exit codes.
+"""
+
+
 class InstallerError(Exception):
     """
     Represent a critical creation failure with exit code 1.

@@ -1,3 +1,7 @@
+"""
+Configure project metadata, runtime drivers and environment files in staging.
+"""
+
 import ast
 import base64
 import io
@@ -7,6 +11,7 @@ import tempfile
 import tomllib
 from pathlib import Path, PureWindowsPath
 import tomlkit
+from tomlkit.exceptions import ParseError
 from dotenv import dotenv_values
 from dotenv.parser import Binding, parse_stream
 from packaging.requirements import InvalidRequirement, Requirement
@@ -64,6 +69,21 @@ def orionis_requirement(document: tomlkit.TOMLDocument) -> Requirement:
 def _check_dependency_sources(document: tomlkit.TOMLDocument) -> None:
     """
     Reject resolver overrides and non-registry dependencies before invoking uv.
+
+    Parameters
+    ----------
+    document : tomlkit.TOMLDocument
+        Template manifest before project-specific changes.
+
+    Returns
+    -------
+    None
+        Leave the manifest unchanged if all dependency sources are allowed.
+
+    Raises
+    ------
+    CompatibilityError
+        If dependency resolution could use an untrusted or unsupported source.
     """
     project = document["project"]
     uv = document.get("tool", {}).get("uv", {})
@@ -83,7 +103,47 @@ def _check_dependency_sources(document: tomlkit.TOMLDocument) -> None:
                 raise CompatibilityError(MESSAGES["skeleton_dependency_redirect"])
 
 
-def configure_pyproject(  # NOSONAR
+def _update_ownership(document: tomlkit.TOMLDocument, plan: InstallationPlan) -> None:
+    """
+    Replace template authors and remove only inherited Orionis URLs.
+
+    Parameters
+    ----------
+    document : tomlkit.TOMLDocument
+        Parsed project manifest to edit in place.
+    plan : InstallationPlan
+        Author name and email supplied during project creation.
+
+    Returns
+    -------
+    None
+        Preserve unrelated maintainers, URLs and project metadata.
+    """
+    project = document["project"]
+    original_authors = list(project.get("authors", []))
+    author = {}
+    if plan.author_name:
+        author["name"] = plan.author_name
+    if plan.author_email:
+        author["email"] = plan.author_email
+    if author:
+        project["authors"] = [author]
+    elif "authors" in project:
+        del project["authors"]
+    if original_authors and list(project.get("maintainers", [])) == original_authors:
+        del project["maintainers"]
+    urls = project.get("urls", {})
+    inherited = {
+        "https://github.com/orionis-framework/framework",
+        "https://github.com/orionis-framework/skeleton",
+        "https://orionis-framework.com",
+    }
+    obsolete = [key for key, value in urls.items() if str(value).rstrip("/") in inherited]
+    for key in obsolete:
+        del urls[key]
+
+
+def configure_pyproject(
     root: Path,
     plan: InstallationPlan,
     *,
@@ -130,29 +190,9 @@ def configure_pyproject(  # NOSONAR
         if plan.frontend is not None:
             requirement.specifier &= SpecifierSet(">=1.24.0,<2.0")
         project = document["project"]
-        original_authors = list(project.get("authors", []))
         project["name"] = distribution_name or plan.name
         project["description"] = plan.description
-        author = {}
-        if plan.author_name:
-            author["name"] = plan.author_name
-        if plan.author_email:
-            author["email"] = plan.author_email
-        if author:
-            project["authors"] = [author]
-        elif "authors" in project:
-            del project["authors"]
-        # Remove only identifiable inherited ownership; preserve unrelated template data.
-        if original_authors and list(project.get("maintainers", [])) == original_authors:
-            del project["maintainers"]
-        if "urls" in project:
-            for key, value in list(project["urls"].items()):  # NOSONAR
-                if str(value).rstrip("/") in {
-                    "https://github.com/orionis-framework/framework",
-                    "https://github.com/orionis-framework/skeleton",
-                    "https://orionis-framework.com",
-                }:
-                    del project["urls"][key]
+        _update_ownership(document, plan)
         for index, dependency in enumerate(project["dependencies"]):
             if canonicalize_name(Requirement(str(dependency)).name) == "orionis":
                 project["dependencies"][index] = str(requirement)
@@ -169,7 +209,7 @@ def configure_pyproject(  # NOSONAR
         AttributeError,
         ValueError,
         InvalidSpecifier,
-        tomlkit.exceptions.ParseError,
+        ParseError,
     ) as exc:
         raise CompatibilityError(MESSAGES["manifest_incompatible"]) from exc
     (root / ".python-version").write_text("3.14\n", encoding="ascii")
@@ -187,6 +227,11 @@ def set_distribution_name(root: Path, name: str) -> None:
     name : str
         Application name to retain whenever available. Append ``-app`` until
         the identity is free when the application would shadow a dependency.
+
+    Returns
+    -------
+    None
+        Update the project name in the generated manifest.
     """
     with (root / "uv.lock").open("rb") as stream:
         lock = tomllib.load(stream)
@@ -271,14 +316,19 @@ def config_contract(root: Path, plan: InstallationPlan) -> None:
     plan : InstallationPlan
         Effective storage disk and database connection to verify.
 
+    Returns
+    -------
+    None
+        Accept a template whose declared drivers match the selected configuration.
+
     Raises
     ------
     CompatibilityError
         If syntax is unreadable or lacks the verified environment keys and drivers.
     """
     for filename, env_key, factory, active in (
-        ("filesystems.py", "FILESYSTEM_DISK", "Disks", plan.active_storage.value),
-        ("database.py", "DB_CONNECTION", "Connections", plan.active_database.value),
+        ("filesystems.py", "FILESYSTEM_DISK", "Disks", plan.activeStorage.value),
+        ("database.py", "DB_CONNECTION", "Connections", plan.activeDatabase.value),
     ):
         path = root / "config" / filename
         if not path.exists():
@@ -419,7 +469,33 @@ def _assignment(key: str, value: str, quote_mode: str, newline: str) -> str:
     return f"{key}={value}{newline}"
 
 
-def _inline_comment(raw: str) -> str:  # NOSONAR
+def _quoted_comment(tail: str) -> str:
+    """
+    Locate a comment following a quoted dotenv value, skipping escaped quotes.
+
+    Parameters
+    ----------
+    tail : str
+        Assignment value starting at the opening quote.
+
+    Returns
+    -------
+    str
+        Trailing comment, or an empty string if there is no closing quote or comment.
+    """
+    quote = tail[0]
+    index = 1
+    while index < len(tail):
+        if tail[index] == "\\":
+            index += 2
+            continue
+        if tail[index] == quote:
+            return tail[index + 1 :].strip() if tail[index + 1 :].lstrip().startswith("#") else ""
+        index += 1
+    return ""
+
+
+def _inline_comment(raw: str) -> str:
     """
     Preserve a trailing comment outside an assignment's quoted value.
 
@@ -439,25 +515,71 @@ def _inline_comment(raw: str) -> str:  # NOSONAR
     leading = tail[: len(tail) - len(tail.lstrip(" \t"))]
     tail = tail.lstrip(" \t")
     if tail.startswith(("'", '"')):
-        quote = tail[0]
-        index = 1
-        while index < len(tail):
-            if tail[index] == "\\":
-                index += 2
-                continue
-            if tail[index] == quote:
-                return (
-                    tail[index + 1 :].strip() if tail[index + 1 :].lstrip().startswith("#") else ""
-                )
-            index += 1
-        return ""
+        return _quoted_comment(tail)
     match = re.search(r"(?<=[ \t])#[^\r\n]*", tail)
     if match:
         return match.group()
     return tail.rstrip("\r\n") if leading and tail.startswith("#") else ""
 
 
-def _updated_environment(text: str, key: str, value: str, quote_mode: str) -> str:  # NOSONAR
+def _replace_bindings(bindings: list[Binding], key: str, assignment: str, newline: str) -> str:
+    """
+    Replace all occurrences of a dotenv binding without losing comments.
+
+    Parameters
+    ----------
+    bindings : list[Binding]
+        Parsed entries in original source order.
+    key : str
+        Name of the setting to update.
+    assignment : str
+        Encoded replacement including its line ending.
+    newline : str
+        Line terminator used by the original file.
+
+    Returns
+    -------
+    str
+        Updated environment text including unrelated bindings.
+    """
+    output: list[str] = []
+    for binding in bindings:
+        raw = binding.original.string
+        if binding.key == key:
+            prefix = re.match(r"\s*(?:export[^\S\r\n]+)?", raw)
+            comment = _inline_comment(raw)
+            raw = (prefix.group() if prefix else "") + assignment.rstrip("\r\n")
+            raw += (" " + comment if comment else "") + newline
+        output.append(raw)
+    return "".join(output)
+
+
+def _binding_offsets(bindings: list[Binding]) -> list[tuple[Binding, int, int, int]]:
+    """
+    Index the boundaries of named environment settings and their comments.
+
+    Parameters
+    ----------
+    bindings : list[Binding]
+        Bindings including blank lines and standalone comments.
+
+    Returns
+    -------
+    list[tuple[Binding, int, int, int]]
+        Named binding, start, end and start of the preceding comment block.
+    """
+    records: list[tuple[Binding, int, int, int]] = []
+    cursor = previous_end = 0
+    for binding in bindings:
+        end = cursor + len(binding.original.string)
+        if binding.key is not None:
+            records.append((binding, cursor, end, previous_end))
+            previous_end = end
+        cursor = end
+    return records
+
+
+def _updated_environment(text: str, key: str, value: str, quote_mode: str) -> str:
     """
     Replace a value in place or insert it into its existing service block.
 
@@ -480,30 +602,13 @@ def _updated_environment(text: str, key: str, value: str, quote_mode: str) -> st
     newline = "\r\n" if "\r\n" in text else "\n"
     assignment = _assignment(key, value, quote_mode, newline)
     bindings = list(parse_stream(io.StringIO(text)))
-    matches = [binding for binding in bindings if binding.key == key]
-    if matches:
-        output: list[str] = []
-        for binding in bindings:
-            raw = binding.original.string
-            if binding.key == key:
-                prefix = re.match(r"\s*(?:export[^\S\r\n]+)?", raw)
-                comment = _inline_comment(raw)
-                raw = (prefix.group() if prefix else "") + assignment.rstrip("\r\n")
-                raw += (" " + comment if comment else "") + newline
-            output.append(raw)
-        return "".join(output)
+    if any(binding.key == key for binding in bindings):
+        return _replace_bindings(bindings, key, assignment, newline)
 
     group = _environment_group(key)
     ranks = {name: index for index, name in enumerate(_ENV_GROUPS)}
     rank = ranks.get(group, len(ranks))
-    records: list[tuple[Binding, int, int, int]] = []
-    cursor = previous_end = 0
-    for binding in bindings:
-        end = cursor + len(binding.original.string)
-        if binding.key is not None:
-            records.append((binding, cursor, end, previous_end))
-            previous_end = end
-        cursor = end
+    records = _binding_offsets(bindings)
     siblings = [item for item in records if _environment_group(item[0].key or "") == group]
     if siblings:
         position = siblings[-1][2]
@@ -633,6 +738,11 @@ def set_literal_env(path: Path, key: str, value: str) -> None:
         Environment key receiving the quoted text.
     value : str
         Text that must reach the application exactly as entered.
+
+    Returns
+    -------
+    None
+        Write a value that round-trips through the project environment parser.
     """
     _set_env_key(path, key, _literal_text(value))
 
@@ -675,10 +785,10 @@ def literal_value(value: str | None) -> str:
     """
     if value is None:
         return ""
-    if value.startswith("base64:"):  # NOSONAR
+    if value.startswith("base64:"):
         try:
-            return base64.b64decode(value[7:], validate=True).decode("utf-8")  # NOSONAR
-        except ValueError, UnicodeError:  # NOSONAR
+            return base64.b64decode(value[7:], validate=True).decode("utf-8")
+        except ValueError:
             raise CompatibilityError(MESSAGES["environment_base64_invalid"]) from None
     if value.startswith("str:"):
         return value[4:]
@@ -725,6 +835,11 @@ def _prepare_sqlite_database(root: Path, database: str) -> None:
     database : str
         Decoded relative SQLite filename.
 
+    Returns
+    -------
+    None
+        Create the required directory without replacing a database file.
+
     Raises
     ------
     CompatibilityError
@@ -740,6 +855,16 @@ def _prepare_sqlite_database(root: Path, database: str) -> None:
 def _base64_literal(value: str) -> str:
     """
     Encode a UTF-8 string using Orionis' Base64 type prefix.
+
+    Parameters
+    ----------
+    value : str
+        Literal environment value that must survive interpolation.
+
+    Returns
+    -------
+    str
+        Prefixed Base64 value suitable for the generated environment file.
     """
     return "base64:" + base64.b64encode(value.encode("utf-8")).decode("ascii")
 
@@ -806,7 +931,7 @@ def configure_environment(root: Path, plan: InstallationPlan) -> None:
     values = read_env(example)
     if not {"APP_NAME", "APP_KEY"} <= values.keys():
         raise CompatibilityError(MESSAGES["environment_keys_missing"])
-    database = plan.active_database
+    database = plan.activeDatabase
     lines = [f"APP_NAME={_quoted_value(_literal_text(plan.name))}", "APP_KEY="]
     if (root / "config" / "mcp.py").is_file():
         # The MCP configuration otherwise allows the inspector's browser origin.
@@ -827,7 +952,7 @@ def configure_environment(root: Path, plan: InstallationPlan) -> None:
                 'DB_USERNAME="configure-me"',
             ]
         )
-    lines.extend(["", f"FILESYSTEM_DISK={_quoted_value(plan.active_storage.value)}", ""])
+    lines.extend(["", f"FILESYSTEM_DISK={_quoted_value(plan.activeStorage.value)}", ""])
     environment = root / ".env"
     _write_environment(environment, "\n".join(lines))
     environment.chmod(0o600)
@@ -847,6 +972,11 @@ def ensure_gitignore(root: Path) -> None:
     ----------
     root : Path
         Configured application directory containing .env and .gitignore.
+
+    Returns
+    -------
+    None
+        Update the generated ignore rules in place.
     """
     path = root / ".gitignore"
     current = path.read_text(encoding="utf-8")

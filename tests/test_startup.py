@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import cast
 import pytest
 from typer.testing import CliRunner
 from orionis_installer import __version__
@@ -20,6 +21,11 @@ from orionis_installer.models import SKELETONS, Database, InstallationPlan, Stor
 def test_ui_does_not_import_prompt_toolkit() -> None:
     """
     Keep prompt-toolkit unloaded when constructing noninteractive output.
+
+    Returns
+    -------
+    None
+        Check the imported modules in a fresh Python interpreter.
     """
     source = (
         "import sys; from io import StringIO; from orionis_installer.ui import UI; "
@@ -44,6 +50,11 @@ def test_cli_dispatch(arguments: list[str]) -> None:
     ----------
     arguments : list[str]
         Public command arguments that do not create an application.
+
+    Returns
+    -------
+    None
+        Verify the exit code for the requested command or help screen.
     """
     result = CliRunner().invoke(app, arguments)
     assert result.exit_code == 0, result.output
@@ -52,6 +63,11 @@ def test_cli_dispatch(arguments: list[str]) -> None:
 def test_version_matches_project_metadata() -> None:
     """
     Keep the package and CLI versions aligned with the release manifest.
+
+    Returns
+    -------
+    None
+        Compare the installed version and CLI output with the project manifest.
     """
     manifest_path = Path(__file__).resolve().parents[1] / "pyproject.toml"
     with manifest_path.open("rb") as manifest:
@@ -74,6 +90,11 @@ def test_release_downloads_every_catalog_source(tmp_path: Path, shell_name: str)
         Audit destination recorded by the mocked Git command.
     shell_name : str
         PowerShell edition whose native argument handling is exercised.
+
+    Returns
+    -------
+    None
+        Compare intercepted clone commands with every repository and branch in the catalog.
     """
     project = Path(__file__).resolve().parents[1]
     if not (project / "RELEASE.ps1").is_file():
@@ -164,12 +185,21 @@ def test_driver_defaults_reject_strings(tmp_path: Path, field: str) -> None:
         Isolated application destination.
     field : str
         Driver-default field supplied with an invalid runtime value.
+
+    Returns
+    -------
+    None
+        Check that plan validation rejects a string in the selected default field.
     """
+    # Pass an unconverted string to exactly one driver field, as an untyped caller could.
+    storage = cast(Storage, "invalid") if field == "default_storage" else None
+    database = cast(Database, "invalid") if field == "default_database" else None
     with pytest.raises(ValidationError):
         InstallationPlan(
             name="example",
             path=tmp_path,
             storage=Storage.ALL,
             database=Database.ALL,
-            **{field: "invalid"},
+            default_storage=storage,
+            default_database=database,
         )

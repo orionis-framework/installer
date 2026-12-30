@@ -67,6 +67,21 @@ BRANCHES = {name: source.branch for name, source in SKELETONS.items()}
 def _stack(name: str) -> Stack:
     """
     Map a checkout identifier to the corresponding CLI stack.
+
+    Parameters
+    ----------
+    name : str
+        Checkout identifier from the skeleton catalog.
+
+    Returns
+    -------
+    Stack
+        Shared Inertia stack for frontend branches or the named standalone stack.
+
+    Raises
+    ------
+    ValueError
+        If the identifier matches neither a frontend nor a stack.
     """
     return Stack.INERTIA if name in CLIENTS else Stack(name)
 
@@ -123,6 +138,11 @@ def test_incomplete_skeleton_audit_fails_once(tmp_path: Path) -> None:
     ----------
     tmp_path : Path
         Incomplete audit directory reproducing the original release checkout set.
+
+    Returns
+    -------
+    None
+        Check the audit exit code and the collected list of missing branches.
     """
     (tmp_path / Stack.BLANK.value).mkdir()
     (tmp_path / Stack.SSR.value).mkdir()
@@ -176,6 +196,11 @@ def test_real_environment_matrix(
         Requested database driver selection.
     default_database : Database or None
         Concrete default when all database drivers are requested.
+
+    Returns
+    -------
+    None
+        Compare the generated files and driver settings with the selected combination.
     """
     shutil.copytree(skeleton_root / "config", tmp_path / "config")
     if (skeleton_root / "database").is_dir():
@@ -203,14 +228,14 @@ def test_real_environment_matrix(
     configure_environment(tmp_path, plan)
     ensure_gitignore(tmp_path)
     values = read_env(tmp_path / ".env")
-    assert values["FILESYSTEM_DISK"] == plan.active_storage.value
-    assert values["DB_CONNECTION"] == plan.active_database.value
+    assert values["FILESYSTEM_DISK"] == plan.activeStorage.value
+    assert values["DB_CONNECTION"] == plan.activeDatabase.value
     assert values["APP_NAME"] == plan.name
     expected_keys = {"APP_NAME", "APP_KEY", "DB_CONNECTION", "FILESYSTEM_DISK"}
     expected_keys.add(
-        "DB_SERVICE_NAME" if plan.active_database == Database.ORACLE else "DB_DATABASE"
+        "DB_SERVICE_NAME" if plan.activeDatabase == Database.ORACLE else "DB_DATABASE"
     )
-    if plan.active_database != Database.SQLITE:
+    if plan.activeDatabase != Database.SQLITE:
         expected_keys.update(("DB_HOST", "DB_PORT", "DB_USERNAME"))
     if (skeleton_root / "config" / "mcp.py").is_file():
         expected_keys.add("CORS_ALLOW_ORIGINS")
@@ -231,7 +256,7 @@ def test_real_environment_matrix(
     assert (tmp_path / ".env.reference").read_bytes() == reference
     assert values.get("DB_PASSWORD") is None
     ready = connection_ready(connection_values(tmp_path))
-    assert ready == (plan.active_database == Database.SQLITE)
+    assert ready == (plan.activeDatabase == Database.SQLITE)
     assert (tmp_path / ".gitignore").read_text(encoding="utf-8").endswith("!uv.lock\n")
 
 
@@ -243,6 +268,11 @@ def test_real_skeleton_structure(skeleton_root: Path) -> None:
     ----------
     skeleton_root : Path
         Read-only downloaded branch to inspect.
+
+    Returns
+    -------
+    None
+        Check source syntax and required stack files in the downloaded tree.
     """
     validate_tree(skeleton_root)
     if skeleton_root.name in CLIENTS:
@@ -300,8 +330,10 @@ def test_real_skeleton_structure(skeleton_root: Path) -> None:
     assert paths["health"] == "/up"
     for kind in kinds:
         file = "pages" if kind == "inertia" else kind
-        assert paths[kind] == f"routes/{file}.py"
-        assert (skeleton_root / paths[kind]).is_file()
+        route_path = paths[kind]
+        assert isinstance(route_path, str)
+        assert route_path == f"routes/{file}.py"
+        assert (skeleton_root / route_path).is_file()
 
 
 @pytest.mark.parametrize("frontend", list(Frontend))
@@ -319,6 +351,11 @@ def test_inertia_entry_survives_a_fresh_clone(
         Original stack checkouts.
     frontend : Frontend
         Selected frontend adapter.
+
+    Returns
+    -------
+    None
+        Check the tracked frontend entry point and its matching page components.
     """
     original = skeleton_roots[next(key for key, value in CLIENTS.items() if value == frontend)]
     shutil.copytree(
@@ -399,6 +436,22 @@ def test_invalid_inertia_checkout(
 ) -> None:
     """
     Reject incomplete, mixed or redirected clients without rewriting their manifests.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Parent of the private client copy used for mutation.
+    skeleton_roots : dict[str, Path]
+        Read-only checkouts indexed by catalog identifier.
+    frontend : Frontend
+        Client selected for the original checkout.
+    invalid : str
+        Client mismatch or invalid dependency setting to introduce.
+
+    Returns
+    -------
+    None
+        Compare both package files before and after the expected validation failure.
     """
     name = next(key for key, value in CLIENTS.items() if value == frontend)
     root = tmp_path / "client"
@@ -439,10 +492,12 @@ def test_invalid_inertia_checkout(
     else:
         record["resolved"] = "https://registry.npmjs.org.example.com/plugin.tgz"
     lock.write_text(json.dumps(data), encoding="utf-8")
-    original = manifest.read_bytes(), lock.read_bytes()
+    original_manifest = manifest.read_bytes()
+    original_lock = lock.read_bytes()
     with pytest.raises(CompatibilityError):
         validate_inertia_client(root, frontend)
-    assert (manifest.read_bytes(), lock.read_bytes()) == original
+    assert manifest.read_bytes() == original_manifest
+    assert lock.read_bytes() == original_lock
 
 
 @pytest.mark.smoke
@@ -467,6 +522,11 @@ def test_real_installation_and_sqlite_migrations(
         Disposable parent containing the new application and its SQLite database.
     skeleton_roots : dict[str, Path]
         Read-only branch checkouts supplying the original environment templates.
+
+    Returns
+    -------
+    None
+        Check the installed application and verify that migrated tables contain no seed data.
     """
     if os.environ.get("ORIONIS_REAL_SMOKE") != "1":
         pytest.skip("Set ORIONIS_REAL_SMOKE=1 to allow real uv/network installation")
@@ -500,7 +560,7 @@ def test_real_installation_and_sqlite_migrations(
     expected_migrations = State.SKIPPED if stack == Stack.SLIM_REALTIME else State.COMPLETED
     assert result.migrations == expected_migrations, result.warnings
     assert result.git == State.COMPLETED
-    assert result.exit_code == 0
+    assert result.exitCode == 0
     values = read_env(plan.path / ".env")
     assert values["APP_KEY"]
     assert not (plan.path / ".env.example").exists()
@@ -595,6 +655,11 @@ def test_minimal_mcp_configuration(
         Selected filesystem driver.
     database : Database
         Selected database connection.
+
+    Returns
+    -------
+    None
+        Check the generated connection fields for the selected database and storage.
     """
     for name in (
         "pyproject.toml",
@@ -657,6 +722,11 @@ def test_existing_mcp_driver_overrides_are_validated(
         Optional database or filesystem override to validate.
     source : str
         Invalid syntax or configuration missing the selected driver contract.
+
+    Returns
+    -------
+    None
+        Check that an incompatible override triggers a compatibility error.
     """
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / filename).write_text(source, encoding="utf-8")

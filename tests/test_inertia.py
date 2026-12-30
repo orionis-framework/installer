@@ -3,6 +3,7 @@ Verify official Inertia branch selection from the CLI through the clone request.
 """
 
 from pathlib import Path
+from typing import cast
 from unittest.mock import Mock, patch
 import pytest
 from typer.testing import CliRunner
@@ -28,6 +29,16 @@ BRANCHES = {
 def test_official_catalog(tmp_path: Path) -> None:
     """
     Resolve ten distinct official branches and preserve the two CLI defaults.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Destination used to construct the installation plan.
+
+    Returns
+    -------
+    None
+        Check that all ten branches share one repository and retain Blank and Vue as defaults.
     """
     default = InstallationPlan("site", tmp_path)
     assert default.stack is Stack.BLANK
@@ -48,6 +59,18 @@ def test_official_catalog(tmp_path: Path) -> None:
 def test_frontend_sources(tmp_path: Path, frontend: Frontend) -> None:
     """
     Select only the registered branch and reject a missing catalog entry.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Destination used to construct the installation plan.
+    frontend : Frontend
+        Inertia client selected from the official catalog.
+
+    Returns
+    -------
+    None
+        Check the branch mapping and reject plans with no matching catalog entry.
     """
     plan = InstallationPlan("site", tmp_path, stack=Stack.INERTIA, frontend=frontend)
     assert plan.source is INERTIA_SOURCES[frontend]
@@ -62,6 +85,18 @@ def test_frontend_sources(tmp_path: Path, frontend: Frontend) -> None:
 def test_reject_other_stacks(tmp_path: Path, stack: Stack) -> None:
     """
     Reject a frontend that would override a non-Inertia branch.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Destination used to construct the installation plan.
+    stack : Stack
+        Stack without an Inertia client.
+
+    Returns
+    -------
+    None
+        Verify that the plan rejects React for the supplied stack.
     """
     with pytest.raises(ValidationError):
         InstallationPlan("site", tmp_path, stack=stack, frontend=Frontend.REACT)
@@ -71,15 +106,41 @@ def test_reject_other_stacks(tmp_path: Path, stack: Stack) -> None:
 def test_reject_raw_frontend(tmp_path: Path, frontend: str) -> None:
     """
     Require typed frontend values even for direct Python callers.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Destination used to construct the installation plan.
+    frontend : str
+        Raw string supplied in place of a frontend enum member.
+
+    Returns
+    -------
+    None
+        Verify that the plan rejects an untyped value before resolving a branch.
     """
+    # Keep the raw input unchanged to exercise the constructor's runtime validation.
+    raw = cast(Frontend, frontend)
     with pytest.raises(ValidationError):
-        InstallationPlan("site", tmp_path, stack=Stack.INERTIA, frontend=frontend)
+        InstallationPlan("site", tmp_path, stack=Stack.INERTIA, frontend=raw)
 
 
 @pytest.mark.parametrize("frontend", [None, *Frontend])
 def test_cli_clones_only_selected_branch(tmp_path: Path, frontend: Frontend | None) -> None:
     """
     Fail a clone at the process boundary to verify selection, cleanup and no fallback.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Parent of the proposed application directory.
+    frontend : Frontend or None
+        Requested adapter, or None to test the Vue default.
+
+    Returns
+    -------
+    None
+        Check the single clone request, error report and removal of staging files.
     """
     expected = frontend or Frontend.VUE
     destination = tmp_path / "site"
@@ -118,6 +179,18 @@ def test_cli_clones_only_selected_branch(tmp_path: Path, frontend: Frontend | No
 def test_invalid_cli_selection(tmp_path: Path, args: list[str]) -> None:
     """
     Reject unknown or conflicting options before touching the network or destination.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Parent of the proposed application directory.
+    args : list[str]
+        Invalid combination of stack and frontend options.
+
+    Returns
+    -------
+    None
+        Check the usage error and verify that no subprocess or file was created.
     """
     with (
         patch("orionis_installer.cli.check_prerequisites") as prerequisites,
@@ -136,6 +209,16 @@ def test_invalid_cli_selection(tmp_path: Path, args: list[str]) -> None:
 def test_interactive_frontend_choice(frontend: Frontend) -> None:
     """
     Display all three frontends after selecting Inertia and honor the chosen branch.
+
+    Parameters
+    ----------
+    frontend : Frontend
+        Adapter returned by the simulated frontend selector.
+
+    Returns
+    -------
+    None
+        Check the menu order, default and resulting source branch.
     """
     ui = Mock()
     ui.select.side_effect = ["inertia", frontend.value]
@@ -157,6 +240,18 @@ def test_interactive_frontend_choice(frontend: Frontend) -> None:
 def test_inertia_runtime_contract(tmp_path: Path, adapter: Frontend) -> None:
     """
     Require the supported runtime and keep branch-specific entry defaults in the skeleton.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Project containing the sample manifest and reference environment.
+    adapter : Frontend
+        Inertia client selected from the official catalog.
+
+    Returns
+    -------
+    None
+        Check the framework version bounds and absence of local client overrides.
     """
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname="demo"\nrequires-python=">=3.14"\ndependencies=["orionis>=1.18.0"]\n',
@@ -177,7 +272,17 @@ def test_inertia_runtime_contract(tmp_path: Path, adapter: Frontend) -> None:
 
 def test_decline_before_prerequisites(tmp_path: Path) -> None:
     """
-    A declined interactive plan must not launch tools or install a Python runtime.
+    Stop before checking prerequisites when the user declines the installation.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Parent of the proposed application directory.
+
+    Returns
+    -------
+    None
+        Check the successful exit and untouched destination after declining.
     """
     with (
         patch("orionis_installer.cli.UI"),

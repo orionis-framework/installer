@@ -47,6 +47,11 @@ def test_manifest_driver_extras(
         Requested storage SDK selection.
     database : Database
         Requested database driver selection.
+
+    Returns
+    -------
+    None
+        Check the extras while preserving the original framework version constraints.
     """
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname="template"\nrequires-python=">=3.14"\ndependencies=["orionis>=0.932.0"]\n',
@@ -102,6 +107,11 @@ def test_minimal_environment_supports_database(
         or no simulated lock.
     database_directory : bool
         Whether the template already includes a SQLite file and its parent directory.
+
+    Returns
+    -------
+    None
+        Check the generated connection fields and the number of replacement attempts.
     """
     replace = os.replace
     attempts = 0
@@ -110,6 +120,23 @@ def test_minimal_environment_supports_database(
     def replace_with_lock(source: Path, destination: Path) -> None:
         """
         Simulate two transient locks without changing the destination.
+
+        Parameters
+        ----------
+        source : Path
+            Temporary file containing the new environment settings.
+        destination : Path
+            Environment path targeted by the replacement.
+
+        Returns
+        -------
+        None
+            Replace the environment once the simulated lock clears.
+
+        Raises
+        ------
+        PermissionError
+            On either of the first two attempts when a lock is requested.
         """
         nonlocal attempts
         attempts += 1
@@ -203,6 +230,11 @@ def test_environment_write_preserves_file_on_persistent_error(
         Optional native Windows error code.
     expected_attempts : int
         Maximum number of replacement attempts for this failure.
+
+    Returns
+    -------
+    None
+        Verify the retry limit, original bytes and removal of temporary files.
     """
     path = tmp_path / ".env"
     original = "# Preserve this comment\nAPP_NAME=original\nAPP_KEY=existing\n"
@@ -216,8 +248,27 @@ def test_environment_write_preserves_file_on_persistent_error(
     def deny_replacement(source: Path, destination: Path) -> None:
         """
         Keep the original file intact while reporting the same failure.
+
+        Parameters
+        ----------
+        source : Path
+            Temporary file containing the new environment settings.
+        destination : Path
+            Environment path targeted by the replacement.
+
+        Returns
+        -------
+        None
+            The failed replacement leaves both paths untouched.
+
+        Raises
+        ------
+        OSError
+            On every attempt, using the configured operating system error.
         """
         nonlocal attempts
+        assert source.parent == path.parent
+        assert destination == path
         attempts += 1
         raise error
 
@@ -243,6 +294,11 @@ def test_sqlite_rejects_nonpersistent_paths(value: str) -> None:
     ----------
     value : str
         Unsafe or non-file SQLite path.
+
+    Returns
+    -------
+    None
+        Verify that the proposed path fails the persistence check.
     """
     assert not valid_sqlite_path(value)
 
@@ -279,6 +335,11 @@ def test_reference_only_skeleton_generates_the_application_environment(
         Default TCP port for a network database.
     storage : Storage
         Storage driver or aggregate selected in the installer.
+
+    Returns
+    -------
+    None
+        Check the active settings, file permissions and original reference contents.
     """
     reference = tmp_path / ".env.reference"
     contents = (
@@ -332,6 +393,11 @@ def test_optional_origins_ignore_the_reference_example(tmp_path: Path, stack: St
         Disposable project root reflecting the stack's MCP configuration layout.
     stack : Stack
         Official skeleton used to create a project with SQLite and S3.
+
+    Returns
+    -------
+    None
+        Check that example origins stay in the reference file.
     """
     has_mcp = stack in {Stack.BLANK, Stack.MASTER, Stack.SLIM_MCP, Stack.INERTIA}
     if has_mcp:
@@ -371,6 +437,11 @@ def test_incomplete_reference_does_not_create_an_environment(tmp_path: Path) -> 
     ----------
     tmp_path : Path
         Temporary project containing an incomplete reference file.
+
+    Returns
+    -------
+    None
+        Verify that validation leaves the incomplete reference untouched.
     """
     reference = tmp_path / ".env.reference"
     reference.write_bytes(b"APP_NAME=template\n")
@@ -397,6 +468,11 @@ def test_legacy_example_supplies_sqlite_path_and_retains_reference(
         Preferred, legacy, or duplicate equivalent template filenames.
     has_reference : bool
         Whether a separate reference already specifies a different database path.
+
+    Returns
+    -------
+    None
+        Check the chosen database path and removal of obsolete example files.
     """
     original = (
         b'APP_NAME=Template\r\nAPP_KEY="legacy-canary"\r\nDB_DATABASE=var/legacy.sqlite\r\n'
@@ -435,6 +511,11 @@ def test_conflicting_legacy_examples_preserve_all_inputs(tmp_path: Path) -> None
     ----------
     tmp_path : Path
         Project root containing incompatible legacy SQLite paths.
+
+    Returns
+    -------
+    None
+        Compare every original file with the contents after the rejected conversion.
     """
     plan = InstallationPlan(name="catalog", path=tmp_path)
     original = {
@@ -467,6 +548,11 @@ def test_followup_credentials_preserve_groups_and_original_content(
         Isolated directory containing an environment file.
     storage_key : str
         Provider-specific credential belonging to the storage block.
+
+    Returns
+    -------
+    None
+        Check the updated fields, surrounding comments and original line endings.
     """
     path = tmp_path / ".env"
     multiline = 'CUSTOM_TEXT="first\r\nsecond # kept"\r\n'
@@ -531,6 +617,11 @@ def test_inline_comments_preserve_dotenv_boundaries(raw: str, comment: str) -> N
         Original dotenv assignment, including long whitespace without a comment.
     comment : str
         Expected trailing comment, or an empty string when absent.
+
+    Returns
+    -------
+    None
+        Compare the extracted comment with the expected dotenv suffix.
     """
     assert _inline_comment(raw) == comment
 
@@ -543,6 +634,11 @@ def test_missing_block_precedes_next_section_comment(tmp_path: Path) -> None:
     ----------
     tmp_path : Path
         Isolated directory containing an environment file.
+
+    Returns
+    -------
+    None
+        Check the position of the inserted settings relative to the next section.
     """
     path = tmp_path / ".env"
     path.write_text("APP_KEY=\n\n# Logging settings\nLOG_CHANNEL=single\n", encoding="utf-8")
@@ -571,6 +667,11 @@ def test_generation_failure_preserves_templates_and_previous_environment(
         Scoped operating-system failure injection.
     existing_environment : bool
         Whether a prior environment must remain byte-for-byte intact.
+
+    Returns
+    -------
+    None
+        Verify that failed publication leaves the previous inputs available for retry.
     """
     original = b"APP_NAME=Template\nAPP_KEY=\n"
     reference = b"# reference\nDB_CONNECTION=sqlite\n"
@@ -583,7 +684,26 @@ def test_generation_failure_preserves_templates_and_previous_environment(
     def deny_replacement(source: Path, destination: Path) -> None:
         """
         Fail before replacing any environment content.
+
+        Parameters
+        ----------
+        source : Path
+            Temporary file containing the new environment settings.
+        destination : Path
+            Environment path targeted by the replacement.
+
+        Returns
+        -------
+        None
+            The simulated disk failure prevents publication.
+
+        Raises
+        ------
+        OSError
+            On every attempt to simulate exhausted disk space.
         """
+        assert source.parent == path.parent
+        assert destination == path
         raise OSError(errno.ENOSPC, "No storage available")
 
     monkeypatch.setattr(os, "replace", deny_replacement)
@@ -613,6 +733,11 @@ def test_invalid_sqlite_template_does_not_publish_environment(
         Isolated application directory.
     database : str
         Invalid SQLite filename provided by the template.
+
+    Returns
+    -------
+    None
+        Check that the invalid path leaves the example available for correction.
     """
     original = f"APP_NAME=Template\nAPP_KEY=\nDB_DATABASE={database}\n"
     (tmp_path / ".env.example").write_text(original, encoding="utf-8")
@@ -647,6 +772,11 @@ def test_invalid_environment_key_does_not_change_file(tmp_path: Path, key: str) 
         Isolated application directory.
     key : str
         Invalid or nonportable key that must not become an assignment.
+
+    Returns
+    -------
+    None
+        Compare the environment bytes before and after the rejected write.
     """
     path = tmp_path / ".env"
     original = b"APP_KEY=existing\n"
@@ -669,6 +799,11 @@ def test_portable_environment_keys_are_supported(tmp_path: Path, key: str) -> No
         Isolated directory containing an empty environment file.
     key : str
         Valid ASCII key with an alphabetic or underscore first character.
+
+    Returns
+    -------
+    None
+        Verify that the saved value can be read through the supplied key.
     """
     path = tmp_path / ".env"
     path.write_text("", encoding="utf-8")
@@ -711,6 +846,11 @@ def test_environment_writer_prefers_double_quotes(
         Text containing representative quotes, backslashes, or whitespace.
     quoted : str
         Exact serialized value including its preferred delimiters.
+
+    Returns
+    -------
+    None
+        Check both the exact assignment and the value read back from disk.
     """
     path = tmp_path / ".env"
     path.write_text("", encoding="utf-8")
@@ -751,6 +891,11 @@ def test_environment_quoting_modes_remain_supported(
         Existing automatic or unquoted policy.
     stored : str
         Exact expected representation of the value.
+
+    Returns
+    -------
+    None
+        Compare the stored representation and decoded text for the requested policy.
     """
     path = tmp_path / ".env"
     path.write_text("", encoding="utf-8")
@@ -769,6 +914,11 @@ def test_invalid_quoting_mode_does_not_change_environment(tmp_path: Path) -> Non
     ----------
     tmp_path : Path
         Isolated directory containing the original environment file.
+
+    Returns
+    -------
+    None
+        Verify that the unsupported policy leaves the original bytes intact.
     """
     path = tmp_path / ".env"
     original = b"APP_KEY=existing\n"
@@ -818,6 +968,11 @@ def test_application_name_is_readable_without_changing_its_type(
         Plain name or the string-prefixed representation required by Orionis.
     database : Database
         Connection whose database name may be derived from the application name.
+
+    Returns
+    -------
+    None
+        Check the stored names and their decoded string values.
     """
     (tmp_path / ".env.example").write_text("APP_NAME=Template\nAPP_KEY=\n", encoding="utf-8")
 
@@ -845,6 +1000,11 @@ def test_user_credentials_remain_literal_when_dotenv_expands_template_values(
         Isolated directory containing the environment file.
     monkeypatch : pytest.MonkeyPatch
         Scoped process environment distinguishing raw text from dotenv interpolation.
+
+    Returns
+    -------
+    None
+        Compare decoded credentials with the original text after interpolation.
     """
     path = tmp_path / ".env"
     path.write_text('MAIL_FROM_NAME="${APP_NAME}"\n', encoding="utf-8")
@@ -892,6 +1052,11 @@ def test_literal_credentials_preserve_string_types(tmp_path: Path, value: str) -
         Isolated directory containing the environment file.
     value : str
         Credential resembling a typed value or a supported Orionis type prefix.
+
+    Returns
+    -------
+    None
+        Check that the stored marker preserves the original credential as text.
     """
     path = tmp_path / ".env"
     path.write_text("", encoding="utf-8")
@@ -913,6 +1078,11 @@ def test_literal_credentials_keep_significant_leading_space(tmp_path: Path, valu
         Directory containing a disposable dotenv file.
     value : str
         Synthetic credential whose first characters must survive decoding.
+
+    Returns
+    -------
+    None
+        Check that decoding recovers every leading space in the credential.
     """
     path = tmp_path / ".env"
     path.touch()
@@ -937,5 +1107,10 @@ def test_existing_literal_values_remain_readable(stored: str, value: str) -> Non
         Existing direct or explicitly typed environment value.
     value : str
         Expected decoded text without changing its contents.
+
+    Returns
+    -------
+    None
+        Compare the decoded legacy representation with its original value.
     """
     assert literal_value(stored) == value

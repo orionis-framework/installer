@@ -1,3 +1,7 @@
+"""
+Verify the built wheel in isolated environments across all official templates.
+"""
+
 import json
 import os
 import sqlite3
@@ -13,6 +17,8 @@ from orionis_installer.models import Frontend, InstallationPlan, Stack
 from orionis_installer.prerequisites import Prerequisites, check_prerequisites
 from orionis_installer.processes import Runner, isolated_environment, resolve_executable
 
+
+LOCKFILE = "uv.lock"
 
 APPLICATION_PROBE = """import asyncio, json, sys
 from importlib.metadata import version
@@ -180,7 +186,7 @@ def verify_application(
         check=False,
     )
     assert response.returncode == 0, f"{name}: uvx failed with status {response.returncode}"
-    assert (project / ".git").is_dir() and (project / "uv.lock").is_file()  # NOSONAR
+    assert (project / ".git").is_dir() and (project / LOCKFILE).is_file()
     assert not runner.run([prerequisites.git, "remote"], cwd=project).stdout.strip()
     assert not runner.run([prerequisites.git, "ls-files", ".env"], cwd=project).stdout.strip()
     application_environment = read_env(project / ".env")
@@ -247,10 +253,10 @@ def verify_application(
         tests = runner.run([*command, "tests"], cwd=project)
         assert "PASSED" in tests.stdout, f"{name}: {command[-1]} ran no sample tests"
     ignored = runner.run(
-        [prerequisites.git, "check-ignore", "--no-index", ".env", ".venv/", "uv.lock"],
+        [prerequisites.git, "check-ignore", "--no-index", ".env", ".venv/", LOCKFILE],
         cwd=project,
     ).stdout.splitlines()
-    assert ".env" in ignored and ".venv/" in ignored and "uv.lock" not in ignored
+    assert ".env" in ignored and ".venv/" in ignored and LOCKFILE not in ignored
     print(
         f"{name}: Python {runtime['python']}, Orionis {runtime['orionis']}; "
         "verified venv, dotenv, key, lockfile, migrations and tests via both app entry points.",

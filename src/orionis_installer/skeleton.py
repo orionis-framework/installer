@@ -1,3 +1,7 @@
+"""
+Fetch, validate and publish an official template through an owned staging directory.
+"""
+
 import json
 import os
 import re
@@ -53,6 +57,11 @@ def wait_for_windows_lock(error: PermissionError, attempt: int) -> None:
     attempt : int
         Zero-based index of the failed attempt within the shared retry budget.
 
+    Returns
+    -------
+    None
+        Return control to the caller for another attempt.
+
     Raises
     ------
     PermissionError
@@ -66,6 +75,21 @@ def wait_for_windows_lock(error: PermissionError, attempt: int) -> None:
 def _walk_error(error: OSError) -> None:
     """
     Fail closed when a directory cannot be inspected before use or removal.
+
+    Parameters
+    ----------
+    error : OSError
+        Original error raised while traversing the owned directory.
+
+    Returns
+    -------
+    None
+        Stop traversal by propagating the original exception.
+
+    Raises
+    ------
+    OSError
+        Propagate the filesystem error without skipping the inaccessible entry.
     """
     raise error
 
@@ -80,6 +104,11 @@ def validate_tree(root: Path, *, configured: bool = False) -> None:
         Owned clone or configured staging directory.
     configured : bool, optional
         Allow the generated dotenv file after configuration.
+
+    Returns
+    -------
+    None
+        Accept a complete template without filesystem redirects.
 
     Raises
     ------
@@ -113,18 +142,23 @@ def validate_tree(root: Path, *, configured: bool = False) -> None:
         raise CompatibilityError(MESSAGES["skeleton_runtime_distributed"])
 
 
-def _remove_readonly(function: object, path: str, error: BaseException) -> None:  # NOSONAR
+def _remove_readonly(function: Callable[..., object], path: str, error: BaseException) -> None:
     """
     Retry an owned-tree deletion after removing a read-only file flag.
 
     Parameters
     ----------
-    function : object
+    function : Callable[..., object]
         Deletion callback supplied by shutil.rmtree.
     path : str
         Owned file whose permissions blocked deletion.
     error : BaseException
         Original deletion error.
+
+    Returns
+    -------
+    None
+        Complete removal of the previously read-only entry.
 
     Raises
     ------
@@ -135,8 +169,7 @@ def _remove_readonly(function: object, path: str, error: BaseException) -> None:
     if not isinstance(error, PermissionError):
         raise error
     os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
-    if callable(function):
-        function(path)  # NOSONAR
+    function(path)
 
 
 def remove_owned_tree(root: Path, *, identity: tuple[int, int] | None = None) -> None:
@@ -149,6 +182,11 @@ def remove_owned_tree(root: Path, *, identity: tuple[int, int] | None = None) ->
         Owned directory to remove if it still exists.
     identity : tuple[int, int] or None, optional
         Expected device and inode pair from directory creation.
+
+    Returns
+    -------
+    None
+        Release the verified staging directory and its contents.
 
     Raises
     ------
@@ -199,9 +237,83 @@ def _client_files(frontend: Frontend) -> tuple[str, ...]:
     )
 
 
+def _pinned_packages(direct: dict, packages: dict) -> bool:
+    """
+    Compare direct npm dependencies with their locked registry tarballs.
+
+    Parameters
+    ----------
+    direct : dict
+        Combined runtime and development dependency pins.
+    packages : dict
+        Entries in the npm lockfile indexed by installation path.
+
+    Returns
+    -------
+    bool
+        Whether every package is pinned to its expected version and tarball.
+    """
+    for name, version in direct.items():
+        entry = packages.get(f"node_modules/{name}")
+        if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+            return False
+        tarball = f"{name.rsplit('/', 1)[-1]}-{version}.tgz"
+        if (
+            not isinstance(entry, dict)
+            or entry.get("version") != version
+            or entry.get("resolved") != f"https://registry.npmjs.org/{name}/-/{tarball}"
+        ):
+            return False
+    return True
+
+
+def _registry_entries(packages: dict) -> bool:
+    """
+    Check the registry origin and integrity attributes for all locked dependencies.
+
+    Parameters
+    ----------
+    packages : dict
+        Direct and transitive dependencies in package-lock.json.
+
+    Returns
+    -------
+    bool
+        Whether every non-root entry is a registry package with a SHA-512 digest.
+    """
+    for path, item in packages.items():
+        if not path:
+            continue
+        if not isinstance(item, dict) or item.get("link"):
+            return False
+        url, digest = item.get("resolved"), item.get("integrity")
+        if (
+            not isinstance(url, str)
+            or not url.startswith("https://registry.npmjs.org/")
+            or not isinstance(digest, str)
+            or not re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", digest)
+        ):
+            return False
+    return True
+
+
 def _locked_packages(package: dict, lock: dict, frontend: Frontend) -> bool:
     """
     Match the selected adapter and the registry dependencies in both npm manifests.
+
+    Parameters
+    ----------
+    package : dict
+        Parsed package.json from the selected Inertia template.
+    lock : dict
+        Parsed package-lock.json from the same template.
+    frontend : Frontend
+        Adapter whose entry point and dependencies must match the branch.
+
+    Returns
+    -------
+    bool
+        Whether both manifests describe the same supported frontend dependencies.
     """
     if lock.get("lockfileVersion") != 3 or not isinstance(lock.get("packages"), dict):
         return False
@@ -231,31 +343,9 @@ def _locked_packages(package: dict, lock: dict, frontend: Frontend) -> bool:
         or {"workspaces", "overrides", "optionalDependencies"}.intersection(package)
     ):
         return False
-    for name, version in (dependencies | dev).items():
-        entry = packages.get(f"node_modules/{name}")
-        if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
-            return False
-        tarball = f"{name.rsplit('/', 1)[-1]}-{version}.tgz"
-        if (
-            not isinstance(entry, dict)
-            or entry.get("version") != version
-            or entry.get("resolved") != f"https://registry.npmjs.org/{name}/-/{tarball}"
-        ):
-            return False
-    for path, item in packages.items():
-        if not path:
-            continue
-        if not isinstance(item, dict) or item.get("link"):
-            return False
-        url, digest = item.get("resolved"), item.get("integrity")
-        if (
-            not isinstance(url, str)
-            or not url.startswith("https://registry.npmjs.org/")
-            or not isinstance(digest, str)
-            or not re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", digest)
-        ):
-            return False
-    return True
+    if not _pinned_packages(dependencies | dev, packages):
+        return False
+    return _registry_entries(packages)
 
 
 def validate_inertia_client(staging: Path, frontend: Frontend) -> None:
@@ -268,6 +358,11 @@ def validate_inertia_client(staging: Path, frontend: Frontend) -> None:
         Owned checkout from the selected official branch.
     frontend : Frontend
         Expected Inertia adapter and TypeScript entry point.
+
+    Returns
+    -------
+    None
+        Accept the verified frontend files without changing them.
 
     Raises
     ------
@@ -418,6 +513,11 @@ def _publish_entry(child: Path, destination: Path, identity: tuple[int, int]) ->
     identity : tuple[int, int]
         Expected device and inode of the destination.
 
+    Returns
+    -------
+    None
+        Place the entry at its final path after verifying ownership.
+
     Raises
     ------
     ValidationError
@@ -460,6 +560,11 @@ def publish(
         Final application path, which must not already exist.
     on_created : Callable[[], None] or None, optional
         Callback invoked after the final directory is created.
+
+    Returns
+    -------
+    None
+        Make the configured project available at the requested destination.
 
     Raises
     ------

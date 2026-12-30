@@ -1,3 +1,7 @@
+"""
+Share terminal styles and strip control sequences from external text.
+"""
+
 import re
 from rich.theme import Theme
 

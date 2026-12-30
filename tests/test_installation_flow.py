@@ -33,6 +33,11 @@ def test_removed_editor_flags_are_rejected(flag: str) -> None:
     ----------
     flag : str
         Former editor launch option.
+
+    Returns
+    -------
+    None
+        Check the CLI usage error for the removed option.
     """
     result = CliRunner().invoke(app, ["new", "example", flag, "--no-interaction"])
     assert result.exit_code == 2
@@ -50,6 +55,11 @@ def test_stack_migrations_do_not_execute_seeders(tmp_path: Path, stack: Stack) -
         Disposable application directory containing environment configuration.
     stack : Stack
         Application variant whose database setup is being requested.
+
+    Returns
+    -------
+    None
+        Check the exact migration commands, resulting state and exit code.
     """
     queue = "database" if stack == Stack.SLIM_WORKER else "sync"
     (tmp_path / ".env").write_text(
@@ -88,7 +98,7 @@ def test_stack_migrations_do_not_execute_seeders(tmp_path: Path, stack: Stack) -
     ]
     expected_state = State.COMPLETED if expected else State.SKIPPED
     assert result.migrations == expected_state
-    assert result.exit_code == 0
+    assert result.exitCode == 0
     ui.confirm.assert_not_called()
 
 
@@ -117,6 +127,11 @@ def test_selected_database_services_receive_their_migrations(
         Service backend selector.
     command : str
         Framework command that creates the selected service's tables.
+
+    Returns
+    -------
+    None
+        Check that the service migration follows the application migration.
     """
     (tmp_path / ".env").write_text(f"{key}='str:database'\n", encoding="utf-8")
     result = InstallationResult(InstallationPlan(name="example", path=tmp_path))
@@ -134,6 +149,11 @@ def test_worker_queue_override_skips_database_migration(tmp_path: Path, connecti
         Disposable worker application directory.
     connection : str
         Queue connection selected in the project environment.
+
+    Returns
+    -------
+    None
+        Verify that only the application migration remains in the command list.
     """
     (tmp_path / ".env").write_text(f"QUEUE_CONNECTION={connection}\n", encoding="utf-8")
     result = InstallationResult(
@@ -151,6 +171,11 @@ def test_realtime_application_migrations_are_included_when_added(tmp_path: Path)
     ----------
     tmp_path : Path
         Disposable realtime project with a custom migrations directory.
+
+    Returns
+    -------
+    None
+        Check that the newly added migration directory activates the migration command.
     """
     (tmp_path / ".env").write_text("", encoding="utf-8")
     (tmp_path / "database" / "migrations").mkdir(parents=True)
@@ -168,6 +193,11 @@ def test_internal_migration_failure_preserves_created_project(tmp_path: Path) ->
     ----------
     tmp_path : Path
         Disposable full application directory.
+
+    Returns
+    -------
+    None
+        Verify the retained project, failure state and warning about partial migrations.
     """
     (tmp_path / ".env").write_text(
         "DB_CONNECTION=sqlite\nDB_DATABASE=database/database.sqlite\n",
@@ -196,7 +226,7 @@ def test_internal_migration_failure_preserves_created_project(tmp_path: Path) ->
         )
     assert result.creation == State.COMPLETED
     assert result.migrations == State.FAILED
-    assert result.exit_code == 3
+    assert result.exitCode == 3
     assert (tmp_path / ".env").is_file()
     assert [call.args[0][-1] for call in runner.run.call_args_list] == ["migrate", "auth:migrate"]
     assert "reported migration commands" in result.warnings[0]
@@ -214,6 +244,11 @@ def test_interactive_connection_writes_direct_values(tmp_path: Path, database: D
         Isolated application directory containing a minimal environment example.
     database : Database
         External connection requiring credentials, including Oracle service names.
+
+    Returns
+    -------
+    None
+        Check the saved connection fields and successful migration state.
     """
     (tmp_path / ".env.example").write_text("APP_NAME=Template\nAPP_KEY=\n", encoding="utf-8")
     plan = InstallationPlan(name="example", path=tmp_path, database=database)
@@ -273,6 +308,11 @@ def test_generated_application_key_uses_double_quotes(tmp_path: Path, before: st
         Isolated application directory containing a missing key.
     before : str
         Empty or null-like value recognized by the framework.
+
+    Returns
+    -------
+    None
+        Compare the generated assignment with the expected double-quoted key.
     """
     path = tmp_path / ".env"
     original = f'# Application\nAPP_NAME="example"\nAPP_KEY={before} # local key\n'
@@ -284,6 +324,25 @@ def test_generated_application_key_uses_double_quotes(tmp_path: Path, before: st
     def generate(argv: list[Path | str], *, cwd: Path, timeout: int) -> None:
         """
         Simulate the framework's default single-quoted dotenv writer.
+
+        Parameters
+        ----------
+        argv : list[Path | str]
+            Interpreter and arguments for the application key command.
+        cwd : Path
+            Project directory containing the environment file.
+        timeout : int
+            Maximum execution time in seconds.
+
+        Returns
+        -------
+        None
+            Write the generated key into the fixture environment.
+
+        Raises
+        ------
+        AssertionError
+            If the command, directory or timeout differs from the expected invocation.
         """
         assert argv == [python, "-B", "reactor", "key:generate"]
         assert cwd == tmp_path
@@ -317,6 +376,11 @@ def test_existing_application_key_is_not_rewritten(tmp_path: Path, stored: str) 
         Isolated application directory containing an existing key.
     stored : str
         Existing dotenv representation that must remain byte-for-byte unchanged.
+
+    Returns
+    -------
+    None
+        Check that the original assignment survives bootstrap byte for byte.
     """
     path = tmp_path / ".env"
     original = f"APP_KEY={stored} # preserve\n".encode()
@@ -340,6 +404,11 @@ def test_application_key_generation_failure_is_not_hidden(tmp_path: Path) -> Non
     ----------
     tmp_path : Path
         Isolated application directory whose key remains empty.
+
+    Returns
+    -------
+    None
+        Verify that the missing key raises a compatibility error and leaves the file intact.
     """
     path = tmp_path / ".env"
     original = b"APP_KEY= # missing\n"

@@ -26,6 +26,11 @@ def test_core_metadata_without_optional_drivers(
         Isolated project destination.
     installed : dict[str, str]
         Resolved core dependencies, or an incomplete environment.
+
+    Returns
+    -------
+    None
+        Check the core dependency requirements with an empty extras list.
     """
     plan = InstallationPlan(name="example", path=tmp_path)
     assert plan.extras == ()
@@ -67,6 +72,11 @@ def test_metadata_parses_requirements_once(tmp_path: Path, installed: dict[str, 
         Isolated project destination.
     installed : dict[str, str]
         Installed dependency versions, including an invalid resolution.
+
+    Returns
+    -------
+    None
+        Compare the number of parser calls with the number of declared requirements.
     """
     plan = InstallationPlan(name="example", path=tmp_path, database=Database.MYSQL)
     requirement = Requirement("orionis[mysql]>=1")
@@ -99,6 +109,11 @@ def test_probe_rejects_non_mapping(output: str, tmp_path: Path) -> None:
         Invalid probe output emitted by a child process.
     tmp_path : Path
         Isolated working directory for the probe.
+
+    Returns
+    -------
+    None
+        Check that malformed probe data triggers a compatibility error.
     """
     runner = Mock()
     runner.run.return_value = CompletedProcess([], 0, stdout=output)
@@ -109,7 +124,7 @@ def test_probe_rejects_non_mapping(output: str, tmp_path: Path) -> None:
 @pytest.mark.parametrize("driver", ["aws", "s3", "azure"])
 def test_s3_uses_framework_driver_name(tmp_path: Path, driver: str) -> None:
     """
-    Match the S3 disk to its actual AWS driver rather than its menu identifier.
+    Match the S3 disk to the AWS driver registered by the framework.
 
     Parameters
     ----------
@@ -117,6 +132,11 @@ def test_s3_uses_framework_driver_name(tmp_path: Path, driver: str) -> None:
         Isolated project destination.
     driver : str
         Driver identifier returned by the project's configuration probe.
+
+    Returns
+    -------
+    None
+        Verify driver validation against the framework registry.
     """
     plan = InstallationPlan(name="example", path=tmp_path, storage=Storage.S3)
     data = {
@@ -144,6 +164,11 @@ def test_aggregate_preserves_driver_requirements(tmp_path: Path, complete: bool)
         Isolated project destination.
     complete : bool
         Whether the database aggregate includes the MySQL dependency.
+
+    Returns
+    -------
+    None
+        Check whether the aggregate satisfies every required driver dependency.
     """
     plan = InstallationPlan(name="example", path=tmp_path, database=Database.ALL)
     marker = "extra == 'mysql'"

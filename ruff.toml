@@ -1,11 +1,9 @@
 extend = "pyproject.toml"
 
 [lint]
-extend-select = ["D213"]
+extend-select = ["D213", "D401", "N801"]
 extend-ignore = [
     "I001",
-    "D100",
-    "D104",
     # Place every summary on the line after the opening quotes.
     "D200",
 ]

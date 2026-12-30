@@ -17,6 +17,18 @@ from orionis_installer.prerequisites import check_prerequisites, verify_python
 def test_reject_unstable_or_invalid_interpreter(tmp_path: Path, probe: str) -> None:
     """
     Accept only the supported stable interpreter after probing it in isolation.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Working directory for the simulated Python executable.
+    probe : str
+        Output supplied by the interpreter version probe.
+
+    Returns
+    -------
+    None
+        Check that the isolated probe rejects unsupported or malformed results.
     """
     runner = Mock()
     runner.run.return_value.stdout = probe
@@ -28,7 +40,19 @@ def test_reject_unstable_or_invalid_interpreter(tmp_path: Path, probe: str) -> N
 @pytest.mark.parametrize("case", ["custom", "uv", "git", "uv.cmd", "git.bat"])
 def test_refuse_missing_tools_and_wrappers(tmp_path: Path, case: str) -> None:
     """
-    Reject a redirected uv config or a missing or shell-based prerequisite before launch.
+    Reject missing executables, shell wrappers and redirected uv configuration.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Parent of the simulated prerequisite executables.
+    case : str
+        Missing tool, wrapper or configuration override to simulate.
+
+    Returns
+    -------
+    None
+        Check that validation stops before the runner launches a command.
     """
     env = {"UV_CONFIG_FILE": "external.toml"} if case == "custom" else {}
     runner = Mock()
@@ -51,6 +75,18 @@ def test_refuse_missing_tools_and_wrappers(tmp_path: Path, case: str) -> None:
 def test_python_discovery_policy(tmp_path: Path, case: str) -> None:
     """
     Respect offline policy and reject local interpreters before executing project code.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Parent of the application and simulated managed runtime.
+    case : str
+        Discovery result or download policy to exercise.
+
+    Returns
+    -------
+    None
+        Check discovery commands, download policy and cleanup of the probe directory.
     """
     env = {"offline": {"UV_OFFLINE": "true"}, "disabled": {"UV_PYTHON_DOWNLOADS": "never"}}.get(
         case, {}
@@ -68,7 +104,7 @@ def test_python_discovery_policy(tmp_path: Path, case: str) -> None:
     unavailable = SimpleNamespace(returncode=1)
     found = SimpleNamespace(returncode=0, stdout=str(runtime))
     runner, announce = Mock(), Mock()
-    responses = [None, None]
+    responses: list[SimpleNamespace | ProcessError | None] = [None, None]
     if case in {"relative", "working_tree", "venv"}:
         responses.append(found)
     else:
@@ -107,6 +143,16 @@ def test_python_discovery_policy(tmp_path: Path, case: str) -> None:
 def test_failed_tool_probe_redacts_details(tmp_path: Path) -> None:
     """
     Keep a failed native version probe out of terminal diagnostics.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory containing the simulated uv and Git executables.
+
+    Returns
+    -------
+    None
+        Verify that the first probe failure hides private subprocess output.
     """
     runner = Mock()
     runner.run.side_effect = ProcessError("private output")

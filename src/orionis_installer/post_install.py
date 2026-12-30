@@ -1,3 +1,7 @@
+"""
+Run authorized Git setup and schema migrations after project creation.
+"""
+
 import ast
 import os
 from collections.abc import Callable
@@ -77,7 +81,7 @@ class PostUI(Protocol):
         """
         ...
 
-    def message(self, value: str) -> None:
+    def message(self, value: str, /) -> None:
         """
         Display a post-install progress or connection message.
 
@@ -85,10 +89,15 @@ class PostUI(Protocol):
         ----------
         value : str
             Non-secret message to display.
+
+        Returns
+        -------
+        None
+            Display the diagnostic through the active terminal interface.
         """
         ...
 
-    def warning(self, value: str) -> None:
+    def warning(self, value: str, /) -> None:
         """
         Display a post-install diagnostic without stopping independent work.
 
@@ -96,11 +105,51 @@ class PostUI(Protocol):
         ----------
         value : str
             Warning explaining a failed or deferred operation.
+
+        Returns
+        -------
+        None
+            Display a recoverable problem without interrupting other setup steps.
         """
         ...
 
 
-def seeder_safety(root: Path) -> None:  # NOSONAR
+def _seeder_files(root: Path) -> list[Path]:
+    """
+    Collect Python seeders without following filesystem redirects.
+
+    Parameters
+    ----------
+    root : Path
+        Root of the newly installed project.
+
+    Returns
+    -------
+    list[Path]
+        Python files under the project seeder directory.
+
+    Raises
+    ------
+    CompatibilityError
+        If the seeder directory or a descendant redirects to another path.
+    """
+    seeders = root / "database" / "seeders"
+    paths: list[Path] = []
+    if not seeders.exists():
+        return paths
+    if is_redirect(seeders):
+        raise CompatibilityError(MESSAGES["seeders_directory_redirect"])
+    for current, directories, filenames in os.walk(seeders, followlinks=False):
+        for name in (*directories, *filenames):
+            path = Path(current) / name
+            if is_redirect(path):
+                raise CompatibilityError(MESSAGES["seeders_tree_redirect"])
+            if path.is_file() and path.suffix == ".py":
+                paths.append(path)
+    return paths
+
+
+def seeder_safety(root: Path) -> None:
     """
     Inspect a seeder tree independently of schema migration execution.
 
@@ -113,23 +162,17 @@ def seeder_safety(root: Path) -> None:  # NOSONAR
     root : Path
         Application directory whose seeder tree must be inspected recursively.
 
+    Returns
+    -------
+    None
+        Confirm that the seeder tree can be inspected safely.
+
     Raises
     ------
     CompatibilityError
         If the seeder tree redirects paths, contains invalid syntax, or executes code.
     """
-    seeders = root / "database" / "seeders"
-    paths: list[Path] = []
-    if seeders.exists():
-        if is_redirect(seeders):
-            raise CompatibilityError(MESSAGES["seeders_directory_redirect"])
-        for current, directories, filenames in os.walk(seeders, followlinks=False):
-            for name in (*directories, *filenames):
-                path = Path(current) / name
-                if is_redirect(path):
-                    raise CompatibilityError(MESSAGES["seeders_tree_redirect"])
-                if path.is_file() and path.suffix == ".py":
-                    paths.append(path)
+    paths = _seeder_files(root)
     for path in paths:
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -373,7 +416,7 @@ def _migrate(result: InstallationResult, runner: Runner, ui: PostUI, no_interact
     if not commands:
         return State.SKIPPED
     values = connection_values(root)
-    if values["DB_CONNECTION"] != result.plan.active_database.value:
+    if values["DB_CONNECTION"] != result.plan.activeDatabase.value:
         raise CompatibilityError(MESSAGES["connection_changed"])
     if not connection_ready(values):
         if values["DB_CONNECTION"] == Database.SQLITE.value:
@@ -407,7 +450,29 @@ def _migrate(result: InstallationResult, runner: Runner, ui: PostUI, no_interact
     return State.COMPLETED
 
 
-def run_post_install(  # NOSONAR
+def _setup_warning(attribute: str, exc: InstallerError | OSError) -> str:
+    """
+    Explain a failed setup step without exposing raw operating system diagnostics.
+
+    Parameters
+    ----------
+    attribute : str
+        Result field for the failing operation.
+    exc : InstallerError or OSError
+        Error reported by the optional setup step.
+
+    Returns
+    -------
+    str
+        Safe warning including any risk of partially applied migrations.
+    """
+    message = str(exc) if isinstance(exc, InstallerError) else MESSAGES["post_files_failed"]
+    if attribute == "migrations" and not isinstance(exc, CompatibilityError):
+        message += MESSAGES["migration_partial_warning"]
+    return message
+
+
+def run_post_install(
     result: InstallationResult,
     options: PostInstallOptions,
     prerequisites: Prerequisites,
@@ -434,6 +499,11 @@ def run_post_install(  # NOSONAR
     no_interaction : bool
         Whether unset choices are skipped without prompting.
 
+    Returns
+    -------
+    None
+        Record each requested operation and any warnings on the supplied result.
+
     Raises
     ------
     Cancelled
@@ -449,11 +519,9 @@ def run_post_install(  # NOSONAR
         ),
     ):
         try:
-            selected = (
-                flag
-                if flag is not None
-                else (False if no_interaction else ui.confirm(question, default))  # NOSONAR
-            )
+            selected = flag
+            if selected is None:
+                selected = not no_interaction and ui.confirm(question, default)
             if not selected:
                 setattr(result, attribute, State.SKIPPED)
                 continue
@@ -469,8 +537,6 @@ def run_post_install(  # NOSONAR
             raise Cancelled(MESSAGES["post_cancelled"].format(path=result.plan.path)) from None
         except (InstallerError, OSError) as exc:
             setattr(result, attribute, State.FAILED)
-            message = str(exc) if isinstance(exc, InstallerError) else MESSAGES["post_files_failed"]
-            if attribute == "migrations" and not isinstance(exc, CompatibilityError):
-                message += MESSAGES["migration_partial_warning"]
+            message = _setup_warning(attribute, exc)
             result.warnings.append(message)
             ui.warning(message)
